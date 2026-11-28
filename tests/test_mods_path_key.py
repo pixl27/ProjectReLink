@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # (python -I leaves the check's own folder off the path)
 from srccut import block
 
-RUN_ALL_ARGS = ["--cc", "{cc}"]
+RUN_ALL_ARGS = ["--cc", "{cxx}"]
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,7 +66,7 @@ def main():
         src = Path(tmp) / "path_key.c"
         src.write_text(HARNESS.replace("@CUT@", cut), encoding="utf-8")
         exe = Path(tmp) / "path-key"
-        subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)], check=True)
+        subprocess.run([args.cc, "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)], check=True)
         if subprocess.run([str(exe)]).returncode:
             raise SystemExit("FAIL: a doubled slash in a RomFS path does not find the mod's file (above)")
 
