@@ -69,7 +69,8 @@ enum { HOS_BIND_PAD, HOS_BIND_KEY };
 struct Out { unsigned w, h; };
 struct Options { int preset = 1, fps_cap = 0, vram_budget = 1, output_res = 0, ultrawide = 1, game_lang = 0, budget = 1,
                  hold_toggle = 0, gpu_device = 0; } opts;
-struct Row { const char* name; int* value; };
+static constexpr int TAB_ENV = 7;
+struct Row { const char* name; int* value; int tab = 0; };
 int output_pick = 0;
 std::string output_want, output_saved_name;
 int monitor_pick = 0;

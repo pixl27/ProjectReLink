@@ -152,7 +152,7 @@ static void test_keyboard() {
 static std::atomic<bool> open_now;
 static int page, ask_sel;
 static bool quick_debug, debug_warning, editing, tab_left, tab_right;
-static constexpr int TAB_DEBUG = 1;
+static constexpr int TAB_DEBUG = 1, TAB_ENV = 7;
 static int cur_tab, tab_selected[2];
 [[maybe_unused]] static int warp_warning_action;
 static bool changed, tune_mode;   // (tune_mode: the compact bar, open; it opens when its key is held as the menu opens)

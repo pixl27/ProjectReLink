@@ -16,6 +16,11 @@ def main():
     kmax = int(re.search(r"constexpr int kMax = (\d+);", (ROOT / "gpu/vk/menu_restart.h").read_text(encoding="utf-8")).group(1))
     table = menu[menu.index("Row rows[] = {"):]
     table = table[:table.index("\n};")]
+    before, marker, after = table.partition("#define ENV_FLAG(")
+    if marker:
+        profile_macro, include, remainder = after.partition('#include "env_flags_menu.def"')
+        assert include and "env_flag_hint, false, true" in profile_macro
+        table = before + remainder
     restart = []
     for entry in re.split(r"\n    \{TAB_", table)[1:]:
         name = re.match(r'\w+, "([^"]+)"', entry).group(1)
