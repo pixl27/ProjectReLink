@@ -60,6 +60,13 @@ def main():
     frame = frame[:frame.index("kept += it->size;")]
     check("if (!spare_give_back(*it)) destroy_buffer(it->buffer, it->allocation);" in frame,
           "texture_frame frees idle arenas on the replay thread with the spare on")
+    pressure = block(tex, "void spare_pressure(bool pressured) {")
+    check("spare_pressure(pressure);" in tex and "pool_pressure >= 2" in tex,
+          "critical GPU pressure does not reach the staging spare")
+    check("s.want = false;" in pressure and "s.to_free.push_back(s.spare);" in pressure,
+          "pressure retains the queued refill or existing spare")
+    check("!s.have && !s.pressured" in worker and "!s.pressured && !s.have" in give,
+          "in-flight allocations or retired arenas refill the spare under pressure")
     print("the spare staging arena is made and freed off the replay thread: ok")
 
 

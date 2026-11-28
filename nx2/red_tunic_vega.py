@@ -5,15 +5,27 @@ import subprocess
 import tempfile
 
 ENV = {
-    "RX_VK_READBACK_LATE": "40,2000,3980",
-    "RX_VK_TEX_AHEAD": "1", "RX_VK_TEX_AHEAD_MS": "4", "RX_VK_QUICK_MS": "4",
-    "HOS_AV1_ASYNC": "1", "HOS_DAV1D_THREADS": "4", "HOS_RESERVE_CORE": "1",
-    "RX_VK_SHARPEN_FP16": "1", "RX_VK_ASTC_CPU": "0", "RX_VK_ASYNC_LOAD": "0",
-    "RX_VK_HASH_MEMO": "1", "RX_VK_ASYNC_IMPORT": "1",
-    "RX_VK_VEGA_ASTC_GPU": "0", "RX_VK_VEGA_ASTC_RETAIN": "1",
-    "RX_VK_MENU_FADE": "1", "RX_VK_MIP_STREAM": "0",
-    "RX_VK_EXPOSURE_METER_PART": "1", "RX_VK_CS_MODULE_DROP": "1",
-    "RX_VK_WB_SPANS": "1",
+    "RX_VK_ASTC_CPU": "0",
+    "RX_VK_VEGA_ASTC_GPU": "1",
+    "RX_VK_ASTC_BC1": "1",
+    "RX_VK_VEGA_ASTC_RETAIN": "1",
+    "RX_VK_MIP_STREAM": "0",
+    "RX_VK_ASYNC_LOAD": "0",
+    "RX_VK_PRECOMPILE": "0",
+    "RX_VK_PREPARE_BACKGROUND": "0",
+    "RX_VK_QUICK_MS": "required",
+    "RX_VK_TEX_AHEAD": "1",
+    "RX_VK_TEX_AHEAD_MS": "4",
+    "RX_VK_HASH_MEMO": "1",
+    "RX_VK_ASYNC_IMPORT": "1",
+    "HOS_RESERVE_CORE": "1",
+    "RX_VK_CS_MODULE_DROP": "1",
+    "RX_VK_EXPOSURE_METER_PART": "0",
+    "RX_VK_WB_SPANS": "0",
+    "HOS_AV1_ASYNC": "1",
+    "HOS_DAV1D_THREADS": "4",
+    "RX_VK_SHARPEN_FP16": "1",
+    "RX_VK_MENU_FADE": "1",
 }
 
 GRAPHICS = {
@@ -31,6 +43,10 @@ GRAPHICS = {
     "frame_pacing": "1", "threaded_rendering": "2", "descriptor_reuse": "1",
     "sampler_cache": "0", "robust_buffers": "0", "present_queue": "0",
     "astc_as_rgba8": "0", "memory_budget": "1",
+    "texture_cache_ceiling": "0",
+    "uncap_detail_sliders": "0",
+    "intel_shader_compiles": "0",
+    "intel_quick_compute_builds": "1",
 }
 
 

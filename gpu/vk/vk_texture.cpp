@@ -704,7 +704,7 @@ struct SpareArenas {
     std::mutex mu;
     std::condition_variable cv;
     Arena spare;
-    bool have = false, want = false, started = false;
+    bool have = false, want = false, started = false, pressured = false;
     std::vector<Arena> to_free;
     std::atomic<int64_t> taken{0}, made_here{0};
 };
@@ -732,7 +732,7 @@ void spare_worker() {
         const bool ok = make && arena_make(a, kArena);
         lk.lock();
         if (ok) {
-            if (!s.have) s.spare = a, s.have = true;
+            if (!s.have && !s.pressured) s.spare = a, s.have = true;
             else s.to_free.push_back(a);   // (one came back as the spare meanwhile)
         }
     }
@@ -743,8 +743,24 @@ void spare_wake(SpareArenas& s, bool want) {
         s.started = true;
         std::thread(spare_worker).detach();   // (for the process's life: the device is never destroyed before it ends)
     }
-    if (want && !s.have) s.want = true;
+    if (want && !s.have && !s.pressured) s.want = true;
     s.cv.notify_one();
+}
+/// Give back the extra staging allocation under pressure, even when no arena
+/// is retiring. The worker drops a concurrent allocation instead of keeping it.
+void spare_pressure(bool pressured) {
+    if (!spare_on()) return;
+    auto& s = spare_arenas;
+    std::lock_guard lk(s.mu);
+    s.pressured = pressured;
+    if (!pressured) return;
+    s.want = false;
+    if (s.have) {
+        s.to_free.push_back(s.spare);
+        s.spare = {};
+        s.have = false;
+        spare_wake(s, false);
+    }
 }
 /// The spare, if one is ready (asks the worker for the next either way)
 bool spare_take(Arena& out) {
@@ -761,7 +777,7 @@ bool spare_give_back(const Arena& a) {
     if (!spare_on()) return false;
     SpareArenas& s = spare_arenas;
     std::lock_guard lk(s.mu);
-    if (!s.have && a.size == kArena) {
+    if (!s.pressured && !s.have && a.size == kArena) {
         s.spare = a, s.have = true;
         s.spare.value = 0, s.spare.used = 0;
     } else {
@@ -7164,6 +7180,12 @@ void texture_frame(uint64_t completed) {
         // (hookshot: 128 where the driver allows 6.5 GB or less, device_policy.h staging_keep. On one with resizable BAR the arenas are VRAM: VMA puts a host-visible buffer the GPU
         // reads (STORAGE: the ASTC decoder) in DEVICE_LOCAL | HOST_VISIBLE. The RTX 4050 Laptop held 4 idle ones, 256 MB of 5.7 GB, through
         // all of Kokiri gameplay, which stages ~nothing. A scene change makes the ones it needs again. RX_VK_STAGING_KEEP_MB=256: as before)
+        static bool spare_pressed = false;
+        const bool pressure = linux_pressed || linux_entered_pressure || pool_pressure >= 2;
+        if (spare_pressed != pressure) {
+            spare_pressure(pressure);
+            spare_pressed = pressure;
+        }
         const uint64_t keep = staging_keep();
         uint64_t kept = 0;
         for (auto it = arenas.begin(); it != arenas.end();) {
