@@ -2335,6 +2335,24 @@ const MkwVkRenderer* mkwvk_init(const MkwVkHost* h) {
         mkwvk::cxx_escape::escaped("mkwvk_init", e);   // (said, then the game stops; before the hooks are set, on stderr)
     }
 }
+#ifdef _WIN32
+// The host can update the Win32 process environment after the renderer's
+// C runtime has taken its snapshot. Refresh the profile flags before use.
+static void sync_profile_env() {
+    constexpr const char* profile_flags[] = {
+#define ENV_FLAG(id, title, key, kind, help) #key,
+#include "env_flags_menu.def"
+#undef ENV_FLAG
+    };
+    for (const char* key : profile_flags) {
+        char value[96];
+        const DWORD n = GetEnvironmentVariableA(key, value, sizeof value);
+        if (!n || n >= sizeof value) continue;
+        const char* cached = std::getenv(key);
+        if (!cached || std::strcmp(cached, value)) _putenv((std::string(key) + "=" + value).c_str());
+    }
+}
+#endif
 /// mkwvk_init's work, behind its catch
 static const MkwVkRenderer* init_body(const MkwVkHost* h) {
     using namespace mkwvk;
@@ -2344,6 +2362,9 @@ static const MkwVkRenderer* init_body(const MkwVkHost* h) {
         return nullptr;
     }
     host = h;
+#ifdef _WIN32
+    sync_profile_env();
+#endif
     std::set_new_handler(new_refused);   // (a refused C++ allocation waits, then says out of memory)
     // (a C++ exception out of the renderer: said with its type and what(), then out of memory or the FATAL line: cxx_escape.h)
     cxx_escape::g_hooks.log = [](const char* line) { logf("%s", line); };
