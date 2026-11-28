@@ -195,7 +195,7 @@ def fixture(source):
         "/* INI_KEY */": definition(menu, "const char* ini_key"),
         "/* FPS_CAP_ROW */": block(menu, fps_cap.start()),
         "/* PRESET */": definition(menu, "void apply_preset"),
-        "/* SET_ROW */": definition(menu, "void set_row"),
+        "/* SET_ROW */": Path(__file__).with_name("menu_env_fixture.h").read_text(encoding="utf-8") + "\n" + definition(menu, "void set_row"),
         "/* CAPPED */": block(framegen, framegen.index("int framegen_capped(")),
         "/* FRAMEGEN_ROW */": block(menu, menu.index('{TAB_GRAPHICS, "Frame generation"')),
         "/* QUALITY_ROW */": block(menu, menu.index('{TAB_GRAPHICS, "Quality preset"')),

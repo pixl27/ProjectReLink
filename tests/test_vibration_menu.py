@@ -179,7 +179,7 @@ def fixture(menu, header):
         "is_slider": one_line(menu, "bool is_slider"),
         "stops": one_line(menu, "bool stops_at_ends"),
         "ini_key": definition(menu, "const char* ini_key"),
-        "set_row": definition(menu, "void set_row"),
+        "set_row": Path(__file__).with_name("menu_env_fixture.h").read_text(encoding="utf-8") + "\n" + definition(menu, "void set_row"),
         "arrow": "bool press[5] = {false, false, false, !right, right}; " + arrow.group(1),
         "texts": texts,
         "is_test": one_line(menu, "bool is_vibration_test_row"),

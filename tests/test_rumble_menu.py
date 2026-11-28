@@ -201,7 +201,7 @@ def menu_fixture():
         "stops": one_line(menu, "bool stops_at_ends"),
         "snap": one_line(menu, "int rumble_step"),
         "ini_key": definition(menu, "const char* ini_key"),
-        "set_row": definition(menu, "void set_row"),
+        "set_row": Path(__file__).with_name("menu_env_fixture.h").read_text(encoding="utf-8") + "\n" + definition(menu, "void set_row"),
         "arrow": "bool press[5] = {false, false, false, !right, right}; " + arrow.group(1),
         "exempt": ", nullptr, false, true" if exempt else "",   # (after the help: no hint, no restart)
         "lo": row.group(1), "hi": row.group(2), "step": row.group(3),

@@ -421,6 +421,7 @@ def fixture(source):
                          ("RESOLUTION_SCALE", "int resolution_scale"), ("RESOLUTION_AUTO", "bool resolution_auto"),
                          ("BRIDGE_FILL", "void bridge_fill"), ("GET", "int menu_setting")):
         replacements[marker] = definition(menu, name)
+    replacements["SET_ROW"] = Path(__file__).with_name("menu_env_fixture.h").read_text(encoding="utf-8") + "\n" + replacements["SET_ROW"]
     for marker, label in (("UPSCALER_ROW", "Upscaler"), ("RESOLUTION_ROW", "Render resolution"),
                           ("MODEL_ROW", "DLSS model"), ("PRESET_ROW", "Quality preset")):
         replacements[marker] = block(menu, menu.index('{TAB_GRAPHICS, "' + label + '"'))

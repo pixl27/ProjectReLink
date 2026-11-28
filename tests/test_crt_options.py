@@ -429,7 +429,7 @@ def fixture(source):
         "/* RESTART_INIT */": definition(menu, "void restart_init"),
         "/* RESTART_VALUES */": definition(menu, "void restart_values"),
         "/* RESTART_PENDING */": definition(menu, "unsigned restart_pending"),
-        "/* SET_ROW */": definition(menu, "void set_row"),
+        "/* SET_ROW */": Path(__file__).with_name("menu_env_fixture.h").read_text(encoding="utf-8") + "\n" + definition(menu, "void set_row"),
     }
     result = FIXTURE
     for marker, value in replacements.items():
