@@ -47,10 +47,17 @@ static uint64_t hash_str(const char *s) {
     for (; *s; s++) h = (h ^ (uint8_t)*s) * 0x100000001b3ull;
     return h;
 }
+/* (the key of a RomFS path: lower case, '/' for '\\', and one '/' for a run of them. The audio thread opens a stream as
+   "Voice/Resource//Stream/x.bwav": a loose RomFS takes that, as Windows does, and a mod's file must be found the same) */
 static void lower_slash(char *s) {
-    for (; *s; s++) *s = *s == '\\' ? '/' : (char)tolower((unsigned char)*s);
-}
-static const char *last_sep(const char *s) {   /* (a host path: '\' on Windows, '/' from host/posix) */
+    char *const start = s, *w = s;
+    for (; *s; s++) {
+        const char c = *s == '\\' ? '/' : (char)tolower((unsigned char)*s);
+        if (c == '/' && w > start && w[-1] == '/') continue;
+        *w++ = c;
+    }
+    *w = 0;
+}static const char *last_sep(const char *s) {   /* (a host path: '\' on Windows, '/' from host/posix) */
     const char *b = strrchr(s, '\\'), *f = strrchr(s, '/');
     return b > f ? b : f;
 }

@@ -63,7 +63,7 @@ def main():
     replay = (root / 'gpu/vk/vk_replay.cpp').read_text(encoding='utf-8')
     locked = block(shader, 'const Program* mesh_program_locked(')
     stages = between(locked, 'static int logged;', 'if (!mesh)').replace('static int logged;', '', 1)
-    draw = between(block(replay, 'case NOP_DRAW_MESH: {'), 'static int logged_mesh;', 'DrawArgs da;')
+    draw = between(block(replay, 'case NOP_DRAW_MESH: {', unique=False), 'static int logged_mesh;', 'DrawArgs da;')
     draw = draw.replace('static int logged_mesh;', '', 1)
     text = PRELUDE + stages + '\n}\nvoid replay_draw() {\n const DrawMesh d{};\n' + draw + '\n}\n' + CHECKS
     with tempfile.TemporaryDirectory(prefix='longshot-mesh-log-counters-') as tmp:
