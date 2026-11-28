@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "vk_paths.h"
+#include "env_flags_menu.h"
 #include "vk_menu.h"
 #include "intel_compiles.h"
 #include "vk_menu_hit.h"
@@ -106,7 +107,8 @@ enum MenuTab {
     TAB_MODS = 4,    // (the mods folder's mods and their cheats, shown when there are mods: draw_mods)
     TAB_NFC = 5,     // (hookshot: the player's NFC tags, held to the game's reader: host/nn_nfp.c)
     TAB_DEBUG = 6,   // (the OoT debug tools of #785, a tab of their own)
-    TAB_COUNT = 7,
+    TAB_ENV = 7,
+    TAB_COUNT = 8,
     TAB_MOTION = TAB_COUNT,   // (hookshot: not a tab of the strip, the Motion page that the Controls tab's Motion row
                               // opens: one past the strip's tabs, so a tab added before TAB_COUNT moves it along)
     TAB_FPS_DEV = TAB_MOTION + 1,   // (hookshot: not a tab either, the FPS counter's Dev lines page, from the Gameplay tab)
@@ -1733,6 +1735,70 @@ const char* nfc_scan_says(int variant) {
 }
 
 const char* const kFpsDevLineHelp = "Whether the FPS counter's Dev level shows this line.";   // (the details page's rows)
+enum EnvFlag {
+#define ENV_FLAG(id, title, name, kind, help) flag_##id,
+#include "env_flags_menu.def"
+#undef ENV_FLAG
+    kEnvFlags
+};
+struct FlagChoice { const char* label; const char* value; };
+constexpr FlagChoice flags_Bool[] = {{"Default", ""}, {"Off", "0"}, {"On", "1"}};
+constexpr FlagChoice flags_Quick[] = {{"Default", ""}, {"Off", "0"}, {"Required", "required"}, {"2 ms", "2"}, {"4 ms", "4"}};
+constexpr FlagChoice flags_Budget[] = {{"Default", ""}, {"2 ms", "2"}, {"4 ms", "4"}, {"8 ms", "8"}, {"12 ms", "12"}};
+constexpr FlagChoice flags_Threads[] = {{"Default", ""}, {"2 threads", "2"}, {"4 threads", "4"}, {"6 threads", "6"}, {"8 threads", "8"}};
+
+struct FlagSpec { const char* key; const FlagChoice* choices; int count; };
+template <size_t N> constexpr FlagSpec flag_spec(const char* key, const FlagChoice (&choices)[N]) {
+    return {key, choices, static_cast<int>(N)};
+}
+constexpr FlagSpec env_specs[] = {
+#define ENV_FLAG(id, title, name, kind, help) flag_spec(#name, flags_##kind),
+#include "env_flags_menu.def"
+#undef ENV_FLAG
+};
+int env_flag_choice[kEnvFlags];
+const char* env_flag_status = nullptr;
+std::filesystem::path env_flag_path;
+
+template <EnvFlag I> const char* tx_env_flag(int v) {
+    const auto& spec = env_specs[I];
+    return v >= 0 && v < spec.count ? spec.choices[v].label : "Custom";
+}
+const char* env_flag_hint(int, int variant) {
+    if (variant > 0) return nullptr;
+    return "Default removes the override. Changes apply after restart. A launch override can take precedence.";
+}
+
+void env_flags_init() {
+    const char* alternate = getenv("HOS_ENV_FILE");
+    const auto game = game_folder_path();
+    if ((alternate && *alternate) || game.empty()) {
+        env_flag_status = "The normal game environment file is unavailable for edits in this session.";
+    } else {
+        const std::filesystem::path folder(std::u8string(game.begin(), game.end()));
+        env_flag_path = folder / "hookshot_env.txt";
+        const auto fallback = folder / "hookshot_env.txt.txt";
+        std::error_code error;
+        if (!std::filesystem::exists(env_flag_path, error) && !error &&
+            std::filesystem::exists(fallback, error)) env_flag_path = fallback;
+    }
+    std::string saved;
+    if (!env_flag_path.empty() && !env_flags_menu::read(env_flag_path, saved)) {
+        env_flag_status = "Could not read hookshot_env.txt. No changes will be written.";
+        env_flag_path.clear();
+    }
+    for (int i = 0; i < kEnvFlags; ++i) {
+        const auto& spec = env_specs[i];
+        const char* effective = getenv(spec.key);
+        const auto value = env_flag_path.empty() ? std::string(effective ? effective : "") :
+                                                   env_flags_menu::value(saved, spec.key);
+        int v = 0;
+        for (; v < spec.count && value != spec.choices[v].value; ++v) {}
+        if (v == spec.count && spec.choices == flags_Bool) v = env_value_off(value.c_str()) ? 1 : 2;
+        env_flag_choice[i] = v;
+    }
+}
+
 Row rows[] = {
     // Graphics, in sections: a heading row is a section's title (draw_options draws it, the selection steps over it). The
     // Quality preset first, as it sets rows in every section. (Reflex, Anti-Lag 2, the Upscaler and the DLSS model only where
@@ -2153,6 +2219,12 @@ Row rows[] = {
     {TAB_GAMEPLAY, "Discord status", &opts.discord, 0, 1, 1, tx_onoff,
      "Shows \"Playing Hookshot\" and the time played in your Discord status, while Discord runs on this PC.", nullptr, false,
      true},
+    // The curated profile switches. These values belong to hookshot_env.txt.
+#define ENV_FLAG(id, title, name, kind, help) \
+    {TAB_ENV, title, &env_flag_choice[flag_##id], 0, env_specs[flag_##id].count - 1, 1, \
+     tx_env_flag<flag_##id>, help, env_flag_hint, false, true},
+#include "env_flags_menu.def"
+#undef ENV_FLAG
     // (hookshot) the Gameplay tab's Bug report (vk_bug_report.h): A or Enter writes the report's folder; the help says what is in it
     {TAB_GAMEPLAY, "Bug report", nullptr, 0, 0, 0, nullptr,
      "Saves what an issue needs in a new folder, bug-reports in the game folder: report.txt with the issue form's answers (this "
@@ -3081,13 +3153,14 @@ void save() {
             // (and the VRAM budget row's, removed: one rule by the card, texture_budget.h and mirror_budget.h)
             mine |= key == "vram_budget";
             for (const Row& r : rows)
-                if (!mine && r.value && key == ini_key(r)) mine = true;
+                if (!mine && r.tab != TAB_ENV && r.value && key == ini_key(r)) mine = true;
             if (!mine) others += line, others += others.back() == '\n' ? "" : "\n";
         }
         fclose(f);
     }
     const auto write_lines = [&](FILE* f) {
         for (const Row& r : rows) {
+            if (r.tab == TAB_ENV) continue;
             if (r.value == &opts.output_res) {   // (the size itself: host/nn_applet.c reads it)
                 const int v = saved_value(r.value);
                 const Out o = v == custom_index() && player_custom_output.w && env_holds(r.value) ? player_custom_output : output_at(v);
@@ -3663,6 +3736,24 @@ bool debug_warning = false;
 int debug_warning_choice = 0;
 
 void set_row(Row& r, int v, int dir, bool keep = true) {
+    if (r.tab == TAB_ENV) {
+        if (env_flag_path.empty()) return;
+        const auto& spec = env_specs[r.value - env_flag_choice];
+        v = v > r.hi ? r.lo : v < r.lo ? r.hi : v;
+        if (v == *r.value) return;
+#ifdef _WIN32
+        const unsigned pid = GetCurrentProcessId();
+#else
+        const unsigned pid = static_cast<unsigned>(getpid());
+#endif
+        if (env_flags_menu::save(env_flag_path, spec.key, spec.choices[v].value, pid)) {
+            *r.value = v;
+            env_flag_status = "Saved to hookshot_env.txt. Restart to apply changes.";
+        } else {
+            env_flag_status = "Could not save hookshot_env.txt. The setting was left unchanged.";
+        }
+        return;
+    }
     if (r.value == &opts.debug_tools && !opts.debug_tools && v > 0) {
         debug_warning = true;
         debug_warning_choice = 0;
@@ -4612,7 +4703,7 @@ const char* bug_report_hint() {
     return text.c_str();
 }
 
-const char* const tab_titles[TAB_COUNT] = {"Graphics", "Audio", "Gameplay", "Controls", "Mods", "NFC", "Debug"};
+const char* const tab_titles[TAB_COUNT] = {"Graphics", "Audio", "Gameplay", "Controls", "Mods", "NFC", "Debug", "Environment Flags"};
 inline const char* tab_title(int t) { return t >= 0 && t < TAB_COUNT ? tab_titles[t] : "Settings"; }
 inline bool cheat_is_toggle(int c) { return c == 0 || c == 1 || c == 7; }
 
@@ -4889,7 +4980,8 @@ void draw_options(ui::Ctx& c) {
     if (is_share_row(selr) && !share_said.empty()) hint = share_said.c_str();   // (what the last save did)
     if (&selr == &rows[kBugReportRow]) hint = bug_report_hint();   // (the Bug report: where it was saved, or why not)
     if (is_vibration_test_row(selr) && selr.hint) hint = selr.hint(0, -1);   // (hookshot: what plays the controller now)
-    const std::string pending_line = (cur_tab == TAB_GRAPHICS || cur_tab == TAB_DEBUG) && restart_pending() ? restart_line(c, 16 * s, hx1 - hx0 - 66 * s) : "";
+    const std::string pending_line = cur_tab == TAB_ENV && env_flag_status ? env_flag_status :
+        (cur_tab == TAB_GRAPHICS || cur_tab == TAB_DEBUG) && restart_pending() ? restart_line(c, 16 * s, hx1 - hx0 - 66 * s) : "";
     static float help_tall = 0, help_tall_w = 0;
     static std::string help_said;   // (Save my pipeline list's line as measured: measured again when it changes)
     if (help_tall_w != hx1 - hx0 || help_said != share_said)
@@ -6396,6 +6488,7 @@ void menu_init() {
     static bool done;
     if (done) return;
     done = true;
+    env_flags_init();
     for (auto& count : item_counts) count.store(-1, std::memory_order_relaxed);
     bool has_options = false;
     bool has_output = false;   // (an output_res= line: the Output resolution chosen; none: hos_output_default, as the host)
@@ -6427,7 +6520,7 @@ void menu_init() {
             // folder before the game ever started: still a first start, so Auto (this PC) chooses as it would with no file)
             has_options |= strcmp(line, "compile_shaders") != 0;
             for (Row& r : rows) {
-                if (!r.value || r.value == &opts.game_lang || strcmp(line, ini_key(r))) continue;
+                if (r.tab == TAB_ENV || !r.value || r.value == &opts.game_lang || strcmp(line, ini_key(r))) continue;
                 const int v = atoi(eq + 1);
                 *r.value = r.value == &opts.output_res ? parse_output(eq + 1) : std::min(std::max(v, r.lo), r.hi);
             }
@@ -6918,9 +7011,9 @@ void menu_option_set(int id, int value) {
 // The settings rows (a value, not a heading or a debug tool, shown on this PC: row_shown), found by their key in
 // hookshot_options.ini (ini_key), which stays the same while rows come and go or are renamed. The bridge calls these from
 // its own thread: menu_mu keeps them apart from menu_tick (the present's thread) and from menu_option_set (the game's)
-bool bridge_row(int i) { return rows[i].value && !rows[i].heading && rows[i].cheat < 0 && row_shown(i); }
+bool bridge_row(int i) { return rows[i].tab != TAB_ENV && rows[i].value && !rows[i].heading && rows[i].cheat < 0 && row_shown(i); }
 void bridge_fill(int i, MkwVkSetting* out) {
-    static const char* const tabs[] = {"graphics", "audio", "gameplay", "controls", "mods", "nfc", "debug", "motion", "gameplay",
+    static const char* const tabs[] = {"graphics", "audio", "gameplay", "controls", "mods", "nfc", "debug", "environment", "motion", "gameplay",
                                        "controls"};
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_PAGE + 1, "a name for each MenuTab");
     const Row& r = rows[i];

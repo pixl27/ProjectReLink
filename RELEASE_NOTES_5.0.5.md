@@ -5,3 +5,4 @@
 - The Vulkan renderer returns the optional 64 MiB upload staging spare under critical memory pressure or after an out-of-memory submission. It keeps the usual warm pool under normal load and reclaims only staging buffers the GPU has finished using.
 - Existing settings and compatible caches are preserved during rebuilds.
 - Two Longshot fixes keep mesh logging counters bounded and allow voice and music mods to match repeated slashes in RomFS paths.
+- Settings now has an Environment Flags tab for the shipped profile. It explains each choice and saves overrides for the next launch.
