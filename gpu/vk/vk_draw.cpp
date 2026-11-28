@@ -6546,7 +6546,7 @@ bool fallback_buffers_of(const Program& p, FallbackBuffers*& out) {
         FallbackBuffers made;
         void* mapped = nullptr;
         const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+                                         VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
         // (relink) Only the payload outgrown: the records' arena and the batch arguments are big enough and are the same for every
         // program, so the new set takes the current ones and makes just the bigger payload. Each growth made another arena (up to
         // 64 MB) that nothing used again, 80-195 MB over a session. RX_VK_FALLBACK_REGROW=1: all made again, as before
@@ -6719,6 +6719,108 @@ void fallback_note(const Program& p, const DrawArgs& d, const FallbackPlan& plan
              (unsigned long long)run_all.load(), (unsigned long long)most_asked.load());
 }
 
+/// GPU words of the mesh fallback read back 8 presents later. Kind 0, RX_VK_FB_COUNTS=<frames> (every 600 presents, for that
+/// many frames): the slots each task batch started, summed by program in the log. Kind 1: an indirect mesh draw's count as the
+/// GPU had it, which sets the program's learned count (fb_learned) its later draws plan their batches with
+/// (RX_VK_FB_LEARN=0: off)
+namespace {
+constexpr uint32_t kFbcFrames = 8, kFbcEntries = 4096;
+struct FbcState {
+    VkBuffer buf = VK_NULL_HANDLE;
+    VmaAllocation mem = nullptr;
+    uint32_t* map = nullptr;
+    bool failed = false;
+    std::mutex mu;
+    uint64_t keys[kFbcFrames][kFbcEntries]{};
+    uint8_t kinds[kFbcFrames][kFbcEntries]{};
+    std::mutex learn_mu;
+    std::unordered_map<uint64_t, uint32_t> learned;   // program -> the count its indirect draws plan for
+    std::atomic<uint32_t> n[kFbcFrames]{};
+    std::atomic<int64_t> present{-1};
+};
+FbcState& fbc() {
+    static FbcState* s = new FbcState;
+    return *s;
+}
+int fbc_frames() {
+    static const int n = getenv("RX_VK_FB_COUNTS") ? atoi(getenv("RX_VK_FB_COUNTS")) : 0;
+    return n;
+}
+bool fb_learn_on() {
+    static const bool on = !getenv("RX_VK_FB_LEARN") || atoi(getenv("RX_VK_FB_LEARN")) != 0;
+    return on;
+}
+uint32_t fb_learned(uint64_t key) {
+    if (!fb_learn_on()) return 0;
+    FbcState& s = fbc();
+    std::lock_guard lk(s.learn_mu);
+    const auto it = s.learned.find(key);
+    return it == s.learned.end() ? 0 : it->second;
+}
+void fb_counts_note(VkCommandBuffer cmd, uint64_t key, VkBuffer args, VkDeviceSize at, int kind) {
+    FbcState& s = fbc();
+    const int64_t p = s.present.load(std::memory_order_relaxed);
+    if (p < 0) return;
+    if (kind == 0 && (fbc_frames() <= 0 || p % 600 >= fbc_frames())) return;
+    if (kind == 1 && !fb_learn_on()) return;
+    if (!s.map) {
+        std::lock_guard lk(s.mu);
+        if (!s.map && !s.failed) {
+            void* m = nullptr;
+            if (create_buffer((uint64_t)kFbcFrames * kFbcEntries * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, s.buf, s.mem, &m) && m) {
+                std::memset(m, 0xff, (size_t)kFbcFrames * kFbcEntries * 4);
+                s.map = (uint32_t*)m;
+            } else {
+                s.failed = true;
+            }
+        }
+        if (!s.map) return;
+    }
+    const uint32_t fs = (uint32_t)(p % kFbcFrames), i = s.n[fs].fetch_add(1);
+    if (i >= kFbcEntries) return;
+    s.keys[fs][i] = key;
+    s.kinds[fs][i] = (uint8_t)kind;
+    const VkBufferCopy c{at, ((VkDeviceSize)fs * kFbcEntries + i) * 4, 4};
+    vkCmdCopyBuffer(cmd, args, s.buf, 1, &c);
+}
+} // namespace
+void fb_counts_present_now(int64_t presents) {
+    FbcState& s = fbc();
+    const uint32_t fs = (uint32_t)(presents % kFbcFrames);
+    const int64_t old = presents - kFbcFrames;
+    if (s.map) {   // (learned counts: up at once, down by a 64th a draw)
+        std::lock_guard lk(s.learn_mu);
+        const uint32_t n = std::min(s.n[fs].load(), kFbcEntries);
+        for (uint32_t i = 0; i < n; i++) {
+            const uint32_t v = s.map[(size_t)fs * kFbcEntries + i];
+            if (s.kinds[fs][i] != 1 || v == 0xffffffffu) continue;
+            uint32_t& l = s.learned[s.keys[fs][i]];
+            l = v >= l ? v : l - std::max<uint32_t>(1, (l - v) / 64);
+        }
+    }
+    if (s.map && fbc_frames() > 0 && old >= 0 && old % 600 < fbc_frames()) {
+        std::map<uint64_t, std::pair<uint32_t, uint64_t>> by;   // key -> batches, started slots
+        uint32_t pending = 0;
+        const uint32_t n = std::min(s.n[fs].load(), kFbcEntries);
+        for (uint32_t i = 0; i < n; i++) {
+            if (s.kinds[fs][i] != 0) continue;
+            const uint32_t v = s.map[(size_t)fs * kFbcEntries + i];
+            if (v == 0xffffffffu) { pending++; continue; }
+            auto& e = by[s.keys[fs][i]];
+            e.first++, e.second += v;
+        }
+        char line[3000];
+        int k = snprintf(line, sizeof line, "vk: fb counts p%lld: %u batches (%u not read back)", (long long)old, n, pending);
+        for (const auto& [key, e] : by)
+            if (k < (int)sizeof line - 48) k += snprintf(line + k, sizeof line - k, " %016llx:%u/%llu", (unsigned long long)key, e.first,
+                                                        (unsigned long long)e.second);
+        logf("%s", line);
+    }
+    s.n[fs].store(0);
+    if (s.map) std::memset(&s.map[(size_t)fs * kFbcEntries], 0xff, (size_t)kFbcEntries * 4);
+    s.present.store(presents, std::memory_order_relaxed);
+}
+
 /// The words of batch b's arguments in an indirect draw's buffer (vk_mesh_split.h), in bytes
 VkDeviceSize fallback_args_at(uint32_t b, uint32_t word) {
     return ((VkDeviceSize)kMeshSplitHeadWords + (VkDeviceSize)b * kMeshSplitBatchWords + word) * 4;
@@ -6791,6 +6893,7 @@ bool fallback_batch(VkCommandBuffer cmd, Program& p, uint32_t b) {
             vkCmdDispatch(cmd, (capacity + 63) / 64, 1, 1);
         }
         full_barrier(cmd);
+        fb_counts_note(cmd, p.key, f->args, compact_at, 0);
         // (the program's own bindings again: the compaction's layout came between)
         if (!bind_descriptors(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p)) return false;
         push_constants(cmd, p, nullptr);
@@ -6842,13 +6945,17 @@ bool fallback_record(VkCommandBuffer cmd, Program& p, const DrawArgs& d) {
         const BufferRef src = gpu_buffer_bind(d.indirect, 4, false);
         if (!src) return false;
         host->gpu_read(d.indirect, &hint, 4);   // (the count as the CPU sees it, a frame or so old: a quarter more, and a batch)
-        const uint64_t want = (uint64_t)hint + hint / 4 + plan.per_batch;
+        // (the CPU's copy is of a count the GPU writes in the same frame: below the GPU's own, the batches cut the rest, the
+        // grass a different amount each frame. The count read back from earlier draws of the program raises it)
+        const uint32_t seen = std::max(hint, fb_learned(p.key));
+        const uint64_t want = (uint64_t)seen + seen / 4 + plan.per_batch;
         plan.batches = (uint32_t)std::clamp<uint64_t>((want + plan.per_batch - 1) / plan.per_batch, 1, kFallbackBatches);
         end_pass(cmd);
         full_barrier(cmd);   // (the count's writer before the copy, and the last draw's reads of the arguments)
         const VkBufferCopy count{src.offset, 0, 4};
         vkCmdCopyBuffer(cmd, src.buffer, f->args, 1, &count);
         full_barrier(cmd);
+        fb_counts_note(cmd, p.key, f->args, 0, 1);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, split);
         const MeshSplitPush push{f->args_address, plan.per_batch, plan.threads, p.fallback_vertices_per_workgroup, plan.batches};
         vkCmdPushConstants(cmd, split_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
@@ -10574,3 +10681,7 @@ void pipeline_cache_save(bool force) {
 // (relink) the host's call when the game sets a compute program's shaders (host/nvn_native.c set_shaders, looked up by name in
 // host/rx_backend.c, so the back end's interface (vk_api.h, part of the shader cache's stamp) stays as it is)
 extern "C" __declspec(dllexport) void relink_program_set(const nvn_prog* p) { mkwvk::eager_compute_request(p); }
+
+namespace mkwvk {
+void fb_counts_present(int64_t presents) { fb_counts_present_now(presents); }
+} // namespace mkwvk
