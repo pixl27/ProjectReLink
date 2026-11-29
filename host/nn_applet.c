@@ -8,6 +8,7 @@
 #include <string.h>
 #include <time.h>
 #include <windows.h>   /* (the exe's folder; the browser build: the Microsoft C runtime's time functions) */
+#include "hos_monitor.h"   /* (relink: the Monitor row's screen, hos_output_auto_pick) */
 
 static int64_t boot_ns;
 
@@ -118,9 +119,15 @@ static int handheld(void) {
    bench 20/11). Only the sizes the game is known to run at (its render targets, its pool). A saved output_res stays as it is */
 int hos_output_auto_pick(void) {
 #ifdef _WIN32
-    DEVMODEW dm = {0};
+    /* (relink) the screen of the Insert menu's Monitor row when one is chosen (host/hos_monitor.h), else Windows' main one */
+    const char *e = getenv("HOS_MONITOR");
+    const HMONITOR m = hos_monitor_nth(e ? atoi(e) : ini_option("monitor", 0));
+    MONITORINFOEXA mi;
+    mi.cbSize = sizeof mi;
+    const char *device = m && GetMonitorInfoA(m, (MONITORINFO *)&mi) ? mi.szDevice : NULL;
+    DEVMODEA dm = {0};
     dm.dmSize = sizeof dm;
-    const int h = EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dm) ? (int)dm.dmPelsHeight : 0;
+    const int h = EnumDisplaySettingsA(device, ENUM_CURRENT_SETTINGS, &dm) ? (int)dm.dmPelsHeight : 0;
 #else
     const int h = 0;
 #endif
