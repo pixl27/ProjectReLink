@@ -27,6 +27,8 @@
 #include <cmath>
 #include <cstring>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <deque>
 #include <memory>
@@ -1798,6 +1800,158 @@ bool astc_kinds_wanted(const Texture& tex) {
     return tex.bc && !tex.bc_resized && linear_twin(tex.format) != VK_FORMAT_BC7_UNORM_BLOCK && bc1_on();
 }
 
+// HeyListen's large-array cache avoids repeating the ASTC-to-BC work on a warm load.
+// These files contain game-derived pixels and belong solely to the local game cache.
+struct TerrainCacheCopy {
+    std::vector<VkBufferImageCopy> regions;
+    uint64_t bytes = 0;
+    uint64_t key = 0;
+
+    std::filesystem::path path() const {
+        const std::string name = "terrain-bc3-" + std::to_string(key % 8) + ".bin";
+        const std::string path = cache_path(name.c_str());
+        return std::filesystem::u8path(path);
+    }
+};
+struct TerrainReadback {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VmaAllocation allocation = nullptr;
+    void* mapped = nullptr;
+    uint64_t submission = 0, key = 0, bytes = 0;
+};
+std::mutex terrain_mu;
+TerrainReadback terrain_pending[2];
+
+bool terrain_cache_on() {
+    static const bool enabled = [] {
+#ifdef _WIN32
+        char value[16];
+        const DWORD length = GetEnvironmentVariableA("RX_VK_TERRAIN_DISK_CACHE", value, sizeof value);
+        if (length && length < sizeof value) return !env_value_off(value);
+#endif
+        return env_on("RX_VK_TERRAIN_DISK_CACHE");
+    }();
+    return enabled;
+}
+
+TerrainCacheCopy terrain_layout(const Texture& tex, uint64_t input_hash, uint64_t tail, uint64_t tail0, uint64_t align) {
+    constexpr uint64_t format_version = 1;   // Bump when the decoder or BC3 encoding changes.
+    TerrainCacheCopy copy;
+    if (tex.format != VK_FORMAT_BC3_UNORM_BLOCK || !(tex.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) return copy;
+    copy.key = input_hash;
+    for (const uint64_t field : {format_version, tail, tail0, uint64_t(tex.width), uint64_t(tex.height),
+                                 uint64_t(tex.layers), uint64_t(tex.levels), uint64_t(tex.block_w), uint64_t(tex.block_h),
+                                 uint64_t(tex.bc_resized), uint64_t(bc_array_layers()), uint64_t(dev.props.deviceID),
+                                 uint64_t(dev.props.driverVersion)})
+        copy.key = bcc_fold(copy.key, field);
+    for (uint32_t level = 0; level < tex.levels; level++) {
+        const LevelGeo geo = level_geo(tex, level);
+        if (geo.offset < tail0 || geo.offset - tail0 >= tail || (geo.offset - tail0) % align) return {};
+        for (const uint64_t field : {uint64_t(geo.offset), uint64_t(geo.w), uint64_t(geo.h), uint64_t(geo.tw),
+                                     uint64_t(geo.th), uint64_t(geo.tile_h), uint64_t(geo.tile_d)})
+            copy.key = bcc_fold(copy.key, field);
+        const uint32_t w = std::max(1u, tex.width >> level), h = std::max(1u, tex.height >> level);
+        const uint64_t layer_bytes = uint64_t((w + 3) / 4) * ((h + 3) / 4) * 16;
+        if (layer_bytes * tex.layers > (64ull << 20) - copy.bytes) return {};
+        // The Windows AMD compressed mip-tail workaround also applies to cache uploads.
+        const uint32_t run = dev.policy.bc_copy_per_layer && ((w & 3) || (h & 3)) ? 1 : tex.layers;
+        for (uint32_t layer = 0; layer < tex.layers; layer += run)
+            copy.regions.push_back({copy.bytes + layer_bytes * layer, (w + 3) & ~3u, (h + 3) & ~3u,
+                                    {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, run}, {0, 0, 0}, {w, h, 1}});
+        copy.bytes += layer_bytes * tex.layers;
+    }
+    return copy;
+}
+
+bool terrain_load(VkCommandBuffer cmd, const Texture& tex, TerrainCacheCopy copy) {
+    const auto start = std::chrono::steady_clock::now();
+    std::ifstream file(copy.path(), std::ios::binary);
+    uint64_t header[3] = {};
+    if (!file.read(reinterpret_cast<char*>(header), sizeof header) || header[0] != copy.key || header[1] != copy.bytes)
+        return false;
+    std::vector<uint8_t> payload(static_cast<size_t>(copy.bytes));
+    if (!file.read(reinterpret_cast<char*>(payload.data()), payload.size()) ||
+        file.peek() != std::char_traits<char>::eof() || bcc_bytes_hash(copy.key, payload.data(), copy.bytes) != header[2])
+        return false;
+    const Staging upload = staging(copy.bytes, 16);
+    if (!upload.buffer) return false;
+    std::memcpy(upload.data, payload.data(), payload.size());
+    flush_mapped_range(upload.allocation, upload.offset, copy.bytes);
+    for (auto& region : copy.regions) region.bufferOffset += upload.offset;
+    full_barrier(cmd, "terrain cache upload");
+    vkCmdCopyBufferToImage(cmd, upload.buffer, tex.image, VK_IMAGE_LAYOUT_GENERAL,
+                           uint32_t(copy.regions.size()), copy.regions.data());
+    full_barrier(cmd, "terrain cache upload ready");
+    logf("vk: terrain BC3 disk hit %llu KiB in %.1f ms", (unsigned long long)(copy.bytes >> 10),
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    return true;
+}
+
+void terrain_capture(VkCommandBuffer cmd, const Texture& tex, const TerrainCacheCopy& copy) {
+    std::lock_guard lock(terrain_mu);
+    TerrainReadback* slot = nullptr;
+    uint64_t pending_bytes = 0;
+    for (TerrainReadback& pending : terrain_pending) {
+        if (pending.buffer) {
+            if (pending.key == copy.key) return;
+            pending_bytes += pending.bytes;
+        } else if (!slot) {
+            slot = &pending;
+        }
+    }
+    if (!slot || pending_bytes + copy.bytes > (64ull << 20)) return;
+    TerrainReadback next;
+    if (!create_buffer_cached(copy.bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, next.buffer, next.allocation, &next.mapped))
+        return;
+    if (!next.mapped) {
+        destroy_buffer(next.buffer, next.allocation);
+        return;
+    }
+    full_barrier(cmd, "terrain cache readback");
+    vkCmdCopyImageToBuffer(cmd, tex.image, VK_IMAGE_LAYOUT_GENERAL, next.buffer,
+                           uint32_t(copy.regions.size()), copy.regions.data());
+    VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    barrier.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    barrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(cmd, &dependency);
+    *slot = {next.buffer, next.allocation, next.mapped, rec_value, copy.key, copy.bytes};
+}
+
+void terrain_save(TerrainReadback& ready) {
+    invalidate_mapped(ready.allocation, ready.bytes);
+    const auto* data = static_cast<const uint8_t*>(ready.mapped);
+    const uint64_t header[] = {ready.key, ready.bytes, bcc_bytes_hash(ready.key, data, ready.bytes)};
+    const auto path = TerrainCacheCopy{{}, ready.bytes, ready.key}.path();
+    auto tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(header), sizeof header);
+        file.write(reinterpret_cast<const char*>(data), ready.bytes);
+        file.close();
+        if (file) {
+            std::error_code error;
+            std::filesystem::rename(tmp, path, error);
+            if (!error) logf("vk: terrain BC3 disk stored %llu KiB", (unsigned long long)(ready.bytes >> 10));
+        }
+    }
+    std::error_code unused;
+    std::filesystem::remove(tmp, unused);
+    destroy_buffer(ready.buffer, ready.allocation);
+    ready = {};
+}
+
+void terrain_finish(uint64_t completed) {
+    std::lock_guard lock(terrain_mu);
+    for (TerrainReadback& ready : terrain_pending)
+        if (ready.buffer && ready.submission <= completed && ready.submission != rec_value) terrain_save(ready);
+}
+
 bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty, bool hybrid = false) {
 #ifdef TRACY_ENABLE
     HT_SCOPE("texture upload_astc_gpu");
@@ -1819,6 +1973,10 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty, bool hyb
         if (overlaps(dirty, (uint64_t)layer * layer_size + tail0, (uint64_t)(layer + 1) * layer_size)) layers.push_back(layer);
     if (layers.empty()) return true;
     const bool all = layers.size() == tex.layers;
+    const bool terrain = terrain_cache_on() && policy_rule::windows_vega_compat(dev.facts) && tex.bc && tex.layers >= 8 &&
+                         !hybrid && !tex.sparse && !tex.gpu_written && !dirty && all && total >= (16ull << 20) &&
+                         layer_size <= total / tex.layers;
+    uint64_t terrain_hash = 0;
     const Staging s = staging(tail * layers.size(), std::max<uint64_t>(256, dev.props.limits.minStorageBufferOffsetAlignment));
     if (!s.buffer) {
         astc_fail = "no staging memory for its ASTC blocks";
@@ -1840,6 +1998,7 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty, bool hyb
         const uint64_t n = std::min(tail, total - at);
         const uint8_t* const src = guest_bytes(tex.gpu + at, n, scratch);
         std::memcpy(s.data + k * tail, src, n);
+        if (terrain) terrain_hash = bcc_bytes_hash(terrain_hash, src, n);
         if (kinds && !scan_staged && !sc.alpha) {   // (as one scan of them all: it stops at the first block that may carry alpha)
             const astc_opaque::Scan one = astc_opaque::scan(src, n);
             sc.opaque += one.opaque, sc.alpha += one.alpha, sc.empty += one.empty;
@@ -1865,6 +2024,11 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty, bool hyb
         }
     }
     if (tex.bc) {   // (decoded into the scratch a run of consecutive layers at a time, re-encoded, copied in)
+        const TerrainCacheCopy terrain_copy = terrain ? terrain_layout(tex, terrain_hash, tail, tail0, align) : TerrainCacheCopy{};
+        if (terrain_copy.bytes && terrain_load(cmd, tex, terrain_copy)) {
+            st_astc++;
+            return true;
+        }
         if (!bc_scratch_layout(cmd, tex.bc_resized)) {
             astc_fail = "no memory for the BC3 scratch";
             return false;
@@ -1924,6 +2088,7 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty, bool hyb
                 k0 = k1;
             }
         }
+        if (terrain_copy.bytes) terrain_capture(cmd, tex, terrain_copy);
         st_astc++;
         return true;
     }
@@ -7167,6 +7332,7 @@ void texture_frame(uint64_t completed) {
                  (long long)st_deferred.load(std::memory_order_relaxed));
     }
     completed_value = completed;
+    if (terrain_cache_on()) terrain_finish(completed);
     frame_no++;
     drawn_writeback_frame();
     reuse_retire_frame();

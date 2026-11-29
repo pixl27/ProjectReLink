@@ -26,11 +26,11 @@ inline ImU32 alpha(ImU32 c, float k) {
 // ---- the palette ----
 constexpr ImU32 kInk = rgba(240, 232, 214), kInkBright = rgba(255, 250, 240), kSoft = rgba(214, 204, 184), kDim = rgba(168, 156, 136),
                 kGold = rgba(214, 105, 96), kGoldHi = rgba(246, 148, 127), kGoldInk = rgba(36, 11, 16), kAccent = rgba(234, 144, 129),
-                kEdge = rgba(135, 75, 80, 150), kCellDark = rgba(33, 17, 22, 246), kCellName = rgba(54, 26, 34, 240),
-                kCellNameSel = rgba(83, 37, 45, 248), kBronze = rgba(91, 41, 48), kColumn = rgba(37, 19, 25, 228),
-                kBannerTop = rgba(216, 127, 117, 246), kBanner = rgba(197, 107, 104, 246), kBannerInk = rgba(36, 11, 16),
-                kBannerEdge = rgba(79, 32, 41), kTabInset = rgba(83, 35, 43, 250), kBox = rgba(44, 22, 29, 248),
-                kBoxEdge = rgba(135, 75, 80, 220), kBar = rgba(27, 12, 17, 232), kListen = rgba(150, 120, 40);
+                kEdge = rgba(158, 55, 57, 165), kCellDark = rgba(30, 9, 14, 250), kCellName = rgba(54, 13, 21, 248),
+                kCellNameSel = rgba(101, 23, 30, 252), kBronze = rgba(97, 24, 31), kColumn = rgba(47, 11, 19, 240),
+                kBannerTop = rgba(237, 133, 108, 250), kBanner = rgba(209, 97, 83, 250), kBannerInk = rgba(36, 11, 16),
+                kBannerEdge = rgba(106, 27, 34), kTabInset = rgba(93, 21, 30, 250), kBox = rgba(52, 14, 21, 250),
+                kBoxEdge = rgba(156, 58, 58, 228), kBar = rgba(30, 8, 14, 242), kListen = rgba(150, 120, 40);
 constexpr int kDimAlpha = 185;   // (the game behind the menu)
 
 /// The unit: pixels per point. By the window's height and the Menu size (1 Small, 2 Medium, 3 Large; anything else, as the
@@ -51,6 +51,7 @@ struct Ctx {
     bool pad;     // (a controller was the last input: its buttons in the prompts)
     int confirm_dot = 3, back_dot = 1;   // (the face buttons that confirm and go back: vk_menu_keys.h dot, 3 the bottom, 1 the right)
     int paste_dot = 0;   // (hookshot: the one that pastes into a text field, vk_menu_keys.h paste)
+    bool selection_fire = false;
 };
 
 inline ImVec2 size_of(ImFont* font, float px, const char* t, float wrap = 0) {
@@ -169,12 +170,37 @@ inline void flourish(Ctx& c, float x0, float x1, float y, ImU32 col) {
 inline void glow(Ctx& c, ImVec2 a0, ImVec2 b0) {
     const float s = c.s;
     for (int i = 6; i >= 1; i--)
-        c.d->AddRect(a0 - ImVec2(i * 1.5f * s, i * 1.5f * s), b0 + ImVec2(i * 1.5f * s, i * 1.5f * s), rgba(255, 244, 220, 12 + 4 * (6 - i)),
+        c.d->AddRect(a0 - ImVec2(i * 1.5f * s, i * 1.5f * s), b0 + ImVec2(i * 1.5f * s, i * 1.5f * s),
+                     c.selection_fire ? rgba(255, 92, 45, 10 + 5 * (6 - i)) : rgba(255, 244, 220, 12 + 4 * (6 - i)),
                      2 * s, 2.2f * s);
     c.d->AddRect(a0 - ImVec2(1.5f * s, 1.5f * s), b0 + ImVec2(1.5f * s, 1.5f * s), kInkBright, 2 * s, 3 * s);
 }
 /// The selected fill, lighter at its top
-inline void gold(Ctx& c, ImVec2 a0, ImVec2 b0) { c.d->AddRectFilledMultiColor(a0, b0, kGoldHi, kGoldHi, kGold, kGold); }
+inline void gold(Ctx& c, ImVec2 a0, ImVec2 b0) {
+    c.d->AddRectFilledMultiColor(a0, b0, kGoldHi, kGoldHi, kGold, kGold);
+    const float w = b0.x - a0.x, h = b0.y - a0.y;
+    if (!c.selection_fire || w < 12 * c.s || h < 8 * c.s) return;
+
+    // Keep motion at the edge so the label and arrows retain their contrast.
+    const double time = ImGui::GetTime();
+    const float rim = std::min(7 * c.s, h * 0.24f);
+    const ImVec2 top(a0.x, b0.y - rim);
+    c.d->AddRectFilledMultiColor(top, b0, rgba(254, 98, 36, 0), rgba(254, 98, 36, 0),
+                                rgba(255, 123, 54, 172), rgba(255, 123, 54, 172));
+    const int count = std::clamp(static_cast<int>(w / (24 * c.s)), 3, 12);
+    for (int i = 0; i < count; ++i) {
+        const float seed = static_cast<float>(i);
+        const float life = static_cast<float>(std::fmod(time * (0.72 + 0.06 * (i % 4)) + seed * 0.618, 1.0));
+        const float x = std::clamp(a0.x + w * ((seed + 0.5f) / count) + 2 * c.s * std::sin(5 * life + seed),
+                                   a0.x + 3 * c.s, b0.x - 3 * c.s);
+        const float y = b0.y - (0.15f + 0.8f * life) * rim;
+        const float r = (0.55f + 0.75f * (1.0f - life)) * c.s;
+        const float heat = std::max(0.0f, std::sin(life * 3.14159265f));
+        c.d->AddTriangleFilled({x - 2 * r, b0.y}, {x + 2 * r, b0.y}, {x + r, y},
+                               rgba(255, 109, 39, static_cast<int>(80 * heat)));
+        diamond(c, {x, y}, r, rgba(255, 240, 168, static_cast<int>(220 * heat)));
+    }
+}
 
 // ---- the button prompts: the keys, or a controller's buttons by position (any layout: the dot lit) ----
 enum Glyph { kUpDown, kLeftRight, kTabs, kConfirm, kBack, kKey, kCompact, kPaste, kAddChar, kRemoveChar };
@@ -293,27 +319,64 @@ inline float prompt_bar(Ctx& c, const Prompt* list, int n) {
     prompts(k, ImVec2(c.w - c.safe - pw - 10 * s, py + (ph - kh) * 0.5f), list, n, true);
     return py - 12 * s;
 }
-/// The tan banner across the top, hh pixels high, its dark lower edge
+// Draw the same engraved corner facing inward from any edge.
+inline void engraved_corner(Ctx& c, ImVec2 at, float dx, float dy, float size, ImU32 ink) {
+    const auto p = [&](float x, float y) { return at + ImVec2(x * dx * size, y * dy * size); };
+    const float stroke = std::max(1.0f, c.s);
+    c.d->AddBezierCubic(p(1, 0), p(.27f, 0), p(0, .27f), p(0, 1), ink, stroke);
+    c.d->AddBezierCubic(p(.14f, .79f), p(.16f, .23f), p(.81f, .22f), p(.53f, .49f), ink, stroke);
+    diamond(c, p(.92f, .29f), size * .09f, ink);
+}
+
+/// The red ribbon across the top, hh pixels high, with a stitched lower edge.
 inline void banner(Ctx& c, float hh) {
     const float s = c.s;
     c.d->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(c.w, hh), kBannerTop, kBannerTop, kBanner, kBanner);
     c.d->AddRectFilled(ImVec2(0, hh - 3 * s), ImVec2(c.w, hh), kBannerEdge);
-    c.d->AddLine(ImVec2(0, hh - 4 * s), ImVec2(c.w, hh - 4 * s), rgba(226, 192, 138, 140), std::max(1.0f, s));
+    const ImU32 stitch = alpha(kGoldHi, .75f);
+    c.d->AddLine(ImVec2(0, hh - 4 * s), ImVec2(c.w, hh - 4 * s), stitch, std::max(1.0f, s));
+    if (!c.selection_fire) return;
+    for (int side : {-1, 1}) {
+        const float edge = side > 0 ? 0 : c.w;
+        engraved_corner(c, {edge + side * 5 * s, hh - 8 * s}, float(side), -1, 22 * s, alpha(kBannerEdge, .7f));
+        for (int i = 0; i < 4; ++i) {
+            const float x = edge + side * (18 + i * 12) * s;
+            const float y = hh + (i < 2 ? 2 : 1) * s;
+            diamond(c, {x, y}, (i == 0 ? 4 : 2) * s, stitch);
+        }
+    }
 }
 /// A box (the help, the restart question): opaque, a fine edge, a soft shadow
 inline void box(Ctx& c, ImVec2 a, ImVec2 b) {
     shadow(c, a, b, 18 * c.s, 0.8f, 4 * c.s);
-    c.d->AddRectFilled(a, b, kBox);
-    c.d->AddRect(a, b, kBoxEdge, 0, 1.5f * c.s);
+    const float radius = c.selection_fire ? 9 * c.s : 0.0f;
+    c.d->AddRectFilled(a, b, kBox, radius);
+    c.d->AddRect(a, b, kBoxEdge, radius, 1.5f * c.s);
+    if (c.selection_fire && b.x - a.x >= 54 * c.s && b.y - a.y >= 44 * c.s) {
+        const ImVec2 inset(5 * c.s, 5 * c.s);
+        const ImU32 ink = alpha(kGoldHi, .42f);
+        c.d->AddRect(a + inset, b - inset, alpha(kBoxEdge, .55f), 5 * c.s, c.s);
+        for (int x : {-1, 1})
+            for (int y : {-1, 1})
+                engraved_corner(c, {x > 0 ? a.x + inset.x : b.x - inset.x,
+                                     y > 0 ? a.y + inset.y : b.y - inset.y},
+                                float(x), float(y), 13 * c.s, ink);
+    }
 }
 /// A button as the game's pause menu draws its own: a warm cell with a fine inner frame; selected, gold with the outline
 inline void button(Ctx& c, ImVec2 a0, ImVec2 b0, const char* label, bool sel) {
     const float s = c.s;
-    if (sel) gold(c, a0, b0);
-    else c.d->AddRectFilled(a0, b0, kCellName);
+    c.d->AddRectFilled(a0, b0, sel ? kGold : kCellName, 7 * s);
+    if (sel) gold(c, a0 + ImVec2(4 * s, 4 * s), b0 - ImVec2(4 * s, 4 * s));
     c.d->AddRect(a0 + ImVec2(4 * s, 4 * s), b0 - ImVec2(4 * s, 4 * s), sel ? rgba(36, 24, 8, 60) : rgba(190, 154, 98, 90), 0,
                  std::max(1.0f, s));
-    c.d->AddRect(a0, b0, kBannerEdge, 0, std::max(1.0f, s));
+    c.d->AddRect(a0, b0, kBannerEdge, 7 * s, std::max(1.0f, s));
+    if (c.selection_fire && b0.x - a0.x >= 60 * s && b0.y - a0.y >= 24 * s) {
+        const float y = (a0.y + b0.y) * .5f;
+        const ImU32 ink = sel ? alpha(kGoldInk, .56f) : alpha(kGoldHi, .62f);
+        diamond(c, {a0.x + 10 * s, y}, 2 * s, ink);
+        diamond(c, {b0.x - 10 * s, y}, 2 * s, ink);
+    }
     ImFont* f = sel ? c.f.strong : c.f.body;
     text_mid_centre(c, f, 20 * s, (a0.x + b0.x) * 0.5f, (a0.y + b0.y) * 0.5f, sel ? kGoldInk : kInk, label);
     if (sel) glow(c, a0, b0);

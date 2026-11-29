@@ -1823,17 +1823,17 @@ Row rows[] = {
      "16:9, or another your screen has. The Output resolution lists that shape's sizes. Applies after a restart.", hn_ultrawide,
      true, true},
     {TAB_GRAPHICS, "Output resolution", &opts.output_res, 0, 0, 1, tx_output_res,
-     "The game's whole frame, HUD included, before it is scaled to the window. Docked only. Applies after a restart.",
+     "Choose the size of the finished picture, including the HUD. 1280 × 720 is a good starting point for integrated graphics. Docked mode only. Restart to apply.",
      hn_output_res, true, true},
     {TAB_GRAPHICS, "Output ceiling", &opts.limit_720p, 0, 1, 1, tx_output_ceiling,
-     "720p sets the default output target to 1280x720. The title screen renders at 1920x1080 so its fixed crop fits, then scales to the window. Choose Unlocked for a higher default. Applies after a restart.", nullptr, true, true},
+     "Choose 720p for a lighter default, or Unlocked to use higher output sizes. The title screen uses its own size so the whole logo fits. Restart to apply.", nullptr, true, true},
     {TAB_GRAPHICS, "Custom output size", nullptr, 0, 0, 0, nullptr,   // (hookshot: a text field, field_rows)
      "An Output resolution of your own, typed as width x height: your monitor's size, such as 3440x1440, 2560x1080 or "
      "2560x1600. Each side is rounded down to a multiple of 8; a size the Output resolution offers is chosen there. Empty: "
      "none. Docked only. Applies after a restart."},
     {TAB_GRAPHICS, "Profile", &opts.handheld, 0, 1, 1, tx_profile,
      "Runs the game as the console docked or handheld. Applies after a restart.", hn_handheld, true},
-    {TAB_GRAPHICS, "Upscaler", &opts.dlss, 0, ur::kUpscalers - 1, 1, tx_upscaler, "What scales the 3D up to the Output resolution.",
+    {TAB_GRAPHICS, "Upscaler", &opts.dlss, 0, ur::kUpscalers - 1, 1, tx_upscaler, "Choose how the game enlarges the 3D picture to your output size. Start with the game's own upscaler on slower hardware.",
      hn_upscaler},
     {TAB_GRAPHICS, "DLSS model", &opts.dlss_model, 0, ur::kModels - 1, 1, tx_dlss_model,
      "Which of NVIDIA's DLSS networks draws the picture.", hn_dlss_model, false, true},
@@ -1841,7 +1841,7 @@ Row rows[] = {
      "Where NVIDIA DLAA smooths the picture: after the game's bloom and tone map, or before them. Changes at once.",
      hn_dlss_pre_bloom, false, true},
     {TAB_GRAPHICS, "Render resolution", &opts.resolution, 0, ur::kValues - 1, 1, tx_resolution,
-     "The share of the output the 3D is drawn at; the Upscaler fills in the rest.", hn_resolution},
+     "Set how many pixels the 3D world uses. Lower values can improve frame rate but soften fine detail. The HUD still uses the output size.", hn_resolution},
     {TAB_GRAPHICS, "Sharpness", &opts.sharpness, 0, 100, 10, tx_percent,
      "Sharpens the picture as it goes to the window, with any filter. Too much shows halos around edges.", hn_sharpness},
     {TAB_GRAPHICS, "Frame generation and latency", nullptr, 0, 0, 0, nullptr, nullptr, nullptr, false, true, -1, true},
@@ -1910,7 +1910,7 @@ Row rows[] = {
      "picture up close: for 6 and 8 GB cards that slow down after a while. Applies to textures made after the change; "
      "a restart applies it to all.", hn_texture_detail, false, true},
     {TAB_GRAPHICS, "Material array limit", &opts.material_array_limit, 0, 3, 1, tx_material_array_limit,
-     "Caps newly created large sampled ASTC texture arrays, including terrain materials. Lower values soften surfaces close up. Restart for all textures.",
+     "Limits the resolution of large material sets, such as Hyrule Field's ground textures. Smaller sizes save memory but can soften surfaces. Restart to apply everywhere.",
      nullptr, false, true},
     {TAB_GRAPHICS, "Anisotropic filtering", &opts.anisotropy, 0, 4, 1, tx_anisotropy,
      "Keeps textures sharp on surfaces seen at a slant, such as the ground ahead: higher is sharper in the distance, for a "
@@ -1924,29 +1924,29 @@ Row rows[] = {
      "How far away small trees, bushes and flowers are drawn. Higher costs CPU and GPU time. Changes apply at once.",
      hn_foliage, false, true},
     {TAB_GRAPHICS, "Object detail", &opts.gfx_objects, 50, 400, 10, tx_object_detail,
-     "How far away 3D objects keep their detailed models. Changes apply at once.", hn_objects, false, true},
+     "Choose when distant scenery switches to simpler models. Try 50% if wide views are slow. Nearby objects keep their detail. Applies immediately.", hn_objects, false, true},
     {TAB_GRAPHICS, "Grass density", &opts.gfx_grass, 0, 300, 25, tx_grass,
-     "How much grass is drawn: None hides it. Changes apply at once.", hn_grass, false, true},
+     "Lower the amount of grass to make open areas easier to render. None hides grass. Applies immediately.", hn_grass, false, true},
     {TAB_GRAPHICS, "Shadow distance", &opts.gfx_shadows, 25, 400, 25, tx_fov,
      "How far away scenery and characters cast shadows (160 m and 30 m in the game). Changes apply at once.",
      hn_shadows, false, true},
     {TAB_GRAPHICS, "Contact shadows", &opts.gfx_contact_shadows, 0, 1, 1, tx_onoff,
-     "The small screen-space shadows where objects touch. Off saves a little GPU time.", nullptr, false, true},
+     "Adds small shadows where objects meet the ground or each other. Turn it off for a small performance gain.", nullptr, false, true},
     {TAB_GRAPHICS, "Base quality", &opts.gfx_base_quality, 0, 1, 1, tx_base_quality,
      "Low uses the game's own handheld preset, for weaker GPUs. Changes apply at once.", nullptr, false, true},
     // (the rows to change when something is wrong, or on a card short of memory: last)
     {TAB_GRAPHICS, "GPU and memory", nullptr, 0, 0, 0, nullptr, nullptr, nullptr, false, true, -1, true},
     {TAB_GRAPHICS, "Texture cache ceiling", &opts.texture_cache_ceiling, 0, 4, 1, tx_texture_cache_ceiling,
-     "Lowers the renderer's texture eviction target. It can increase texture reloads. Live targets and total process memory are tracked separately.",
+     "Limits how much memory the renderer aims to keep for textures. A lower ceiling can help if the game slows after long sessions, but revisiting an area may reload textures.",
      nullptr, false, true},
     {TAB_GRAPHICS, "GPU device", &opts.gpu_device, 0, 8, 1, tx_gpu,
-     "Which graphics card the game runs on. Applies after a restart.", hn_gpu, true, true},
+     "Choose which graphics card runs the game. On a multi-GPU PC, pick the one you want to use for play. Restart to apply.", hn_gpu, true, true},
     // (no Mesh shaders row: changing it translated every shader again at the next start, for nothing a player gains. A launch
     // switch now, RX_VK_MESH_SHADERS: gpu/vk/mesh_mode.h)
 
     // Audio
     {TAB_AUDIO, "Volume", &opts.volume, 0, 100, 5, tx_percent,
-     "How loud the game plays. The game's own sound settings and Windows' volume still apply.", nullptr, false, true},
+     "Set the overall loudness. Your in-game mix and system volume also affect what you hear.", nullptr, false, true},
     {TAB_AUDIO, "Mute in background", &opts.mute_background, 0, 1, 1, tx_onoff,
      "Silences the game while another window has the focus. The sound comes back when you switch to the game.", nullptr,
      false, true},
@@ -4331,9 +4331,9 @@ void column(ui::Ctx& c, float x0, float x1, float top) {
 /// (the help says it in words)
 void name_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const char* name, bool sel, bool pending = false, float px = 18.5f) {
     const float s = c.s, mid = (a.y + b.y) * 0.5f;
-    c.d->AddRectFilled(a, b, sel ? ui::kCellNameSel : ui::kCellName);
-    c.d->AddRect(a, b, ui::kEdge, 0, std::max(1.0f, s));
-    if (sel) c.d->AddRectFilled(a, ImVec2(a.x + 4 * s, b.y), ui::kGoldHi);
+    c.d->AddRectFilled(a, b, sel ? ui::kCellNameSel : ui::kCellName, 6 * s, ImDrawFlags_RoundCornersLeft);
+    c.d->AddRect(a, b, ui::kEdge, 6 * s, std::max(1.0f, s), ImDrawFlags_RoundCornersLeft);
+    if (sel) c.d->AddRectFilled(ImVec2(a.x + 5 * s, a.y + 6 * s), ImVec2(a.x + 8 * s, b.y - 6 * s), ui::kGoldHi, 1.5f * s);
     float room = b.x - a.x - 36 * s;
     if (pending) {
         ui::diamond(c, ImVec2(b.x - 12 * s, mid), 4 * s, ui::kGoldHi);
@@ -4346,8 +4346,8 @@ void name_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const char* name, bool sel, bool 
 /// A value cell: a choice with arrows at its ends (left, right: whether it can go that way), gold when selected
 void choice_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const std::string& value, bool sel, bool left, bool right, bool fixed = false) {
     const float s = c.s, mid = (a.y + b.y) * 0.5f, in = 4 * s, px = 18 * s;
-    c.d->AddRectFilled(a, b, ui::kCellDark);
-    c.d->AddRect(a, b, ui::kEdge, 0, std::max(1.0f, s));
+    c.d->AddRectFilled(a, b, ui::kCellDark, 6 * s, ImDrawFlags_RoundCornersRight);
+    c.d->AddRect(a, b, ui::kEdge, 6 * s, std::max(1.0f, s), ImDrawFlags_RoundCornersRight);
     if (sel && !fixed) ui::gold(c, a + ImVec2(in, in), b - ImVec2(in, in));
     const ImU32 ink = sel && !fixed ? ui::kGoldInk : fixed ? ui::kDim : ui::kInk, arrow = sel && !fixed ? ui::kGoldInk : ui::kDim;
     if (left) ui::triangle(c, ImVec2(a.x + in + 11 * s, mid), 9 * s, 0, arrow);
@@ -4360,8 +4360,8 @@ void choice_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const std::string& value, bool 
 /// A value cell of two halves (a row of two values: On and Off), the chosen one filled
 void halves_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const char* lo, const char* hi, bool high, bool sel, bool fixed) {
     const float s = c.s, mid = (a.y + b.y) * 0.5f, in = 4 * s, px = 18 * s, xm = (a.x + b.x) * 0.5f;
-    c.d->AddRectFilled(a, b, ui::kCellDark);
-    c.d->AddRect(a, b, ui::kEdge, 0, std::max(1.0f, s));
+    c.d->AddRectFilled(a, b, ui::kCellDark, 6 * s, ImDrawFlags_RoundCornersRight);
+    c.d->AddRect(a, b, ui::kEdge, 6 * s, std::max(1.0f, s), ImDrawFlags_RoundCornersRight);
     const ImVec2 fa = high ? ImVec2(xm, a.y + in) : a + ImVec2(in, in), fb = high ? b - ImVec2(in, in) : ImVec2(xm, b.y - in);
     if (sel && !fixed) ui::gold(c, fa, fb);
     else c.d->AddRectFilled(fa, fb, ui::kBronze);
@@ -4373,8 +4373,8 @@ void halves_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const char* lo, const char* hi,
 /// A slider's value cell; a display-only meter omits adjustment arrows and mouse track bounds.
 void slider_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const char* value, int permille, bool sel, float* t0, float* t1, bool adjustable = true) {
     const float s = c.s, mid = (a.y + b.y) * 0.5f, in = 4 * s, px = 18 * s;
-    c.d->AddRectFilled(a, b, ui::kCellDark);
-    c.d->AddRect(a, b, ui::kEdge, 0, std::max(1.0f, s));
+    c.d->AddRectFilled(a, b, ui::kCellDark, 6 * s, ImDrawFlags_RoundCornersRight);
+    c.d->AddRect(a, b, ui::kEdge, 6 * s, std::max(1.0f, s), ImDrawFlags_RoundCornersRight);
     if (sel) ui::gold(c, a + ImVec2(in, in), b - ImVec2(in, in));
     const float x0 = a.x + in + 24 * s, x1 = b.x - in - 24 * s, xv = x0 + (x1 - x0) * permille / 1000.0f, ty = b.y - in - 5.5f * s;
     const ImU32 track = sel ? ui::rgba(36, 24, 8, 80) : ui::rgba(255, 255, 255, 40), done = sel ? ui::kGoldInk : ui::kAccent;
@@ -4402,8 +4402,8 @@ void mic_help_meter(ui::Ctx& c, ImVec2 a, ImVec2 b) {
 /// left to keep the caret in view
 void text_cell(ui::Ctx& c, ImVec2 a, ImVec2 b, const TextField& f, bool sel, bool typing, const char* placeholder) {
     const float s = c.s, mid = (a.y + b.y) * 0.5f, in = 4 * s, px = 18 * s, x0 = a.x + in + 12 * s, room = b.x - in - 12 * s - x0;
-    c.d->AddRectFilled(a, b, ui::kCellDark);
-    c.d->AddRect(a, b, ui::kEdge, 0, std::max(1.0f, s));
+    c.d->AddRectFilled(a, b, ui::kCellDark, 6 * s, ImDrawFlags_RoundCornersRight);
+    c.d->AddRect(a, b, ui::kEdge, 6 * s, std::max(1.0f, s), ImDrawFlags_RoundCornersRight);
     if (sel && !typing) ui::gold(c, a + ImVec2(in, in), b - ImVec2(in, in));
     ImFont* font = sel ? c.f.strong : c.f.body;
     const std::string t(f.text, (size_t)std::clamp(f.len, 0, (int)sizeof f.text - 1));
@@ -4892,6 +4892,71 @@ void draw_mods(ui::Ctx& c, float cx0, float cx1, float hx0, float hx1, bool narr
     ui::prompt_bar(c, prompt_list, prompts_n);
 }
 
+// The tab strip remains steady while the new page fades in. Layout and hit targets
+// are built once from the active tab, even when the player switches again mid-fade.
+struct SettingsPageFade {
+    ImDrawList& draw;
+    int first;
+    float opacity;
+
+    SettingsPageFade(ImDrawList& list, int tab) : draw(list), first(list.VtxBuffer.Size) {
+        static int previous = -1;
+        static int64_t began = 0;
+        const int64_t now = prof_now();
+        if (!began || (previous >= 0 && tab != previous)) began = previous < 0 ? now - 180000000 : now;
+        previous = tab;
+        const float t = std::clamp(static_cast<float>((now - began) / 180000000.0), 0.0f, 1.0f);
+        opacity = 0.22f + 0.78f * t * t * (3.0f - 2.0f * t);
+    }
+    ~SettingsPageFade() {
+        if (opacity >= 1.0f) return;
+        for (int i = first; i < draw.VtxBuffer.Size; ++i)
+            draw.VtxBuffer[i].col = ui::alpha(draw.VtxBuffer[i].col, opacity);
+    }
+};
+
+void tab_icon(ui::Ctx& c, int tab, ImVec2 p, ImU32 ink) {
+    const float s = c.s;
+    const auto pt = [&](float x, float y) { return p + ImVec2(x * s, y * s); };
+    const float line = std::max(1.0f, 1.6f * s);
+    switch (tab) {
+    case TAB_GRAPHICS:
+        c.d->AddRect(pt(-7, -6), pt(7, 4), ink, 2 * s, line);
+        c.d->AddLine(pt(-4, 7), pt(4, 7), ink, line);
+        break;
+    case TAB_AUDIO:
+        c.d->AddTriangleFilled(pt(-6, 0), pt(0, -6), pt(0, 6), ink);
+        c.d->AddBezierQuadratic(pt(3, -5), pt(10, 0), pt(3, 5), ink, line);
+        break;
+    case TAB_GAMEPLAY:
+        c.d->AddTriangle(pt(0, -7), pt(7, 6), pt(-7, 6), ink, line);
+        ui::diamond(c, pt(0, 2), 1.9f * s, ink);
+        break;
+    case TAB_CONTROLS:
+        c.d->AddRect(pt(-8, -5), pt(8, 5), ink, 3 * s, line);
+        c.d->AddLine(pt(-5, 0), pt(-1, 0), ink, line);
+        c.d->AddLine(pt(-3, -2), pt(-3, 2), ink, line);
+        c.d->AddCircleFilled(pt(4, 0), 1.4f * s, ink);
+        break;
+    case TAB_NFC:
+        for (int i = 3; i <= 7; i += 2) c.d->AddBezierQuadratic(pt(-i, 0), pt(0, -i * 1.6f), pt(i, 0), ink, line);
+        c.d->AddCircleFilled(pt(0, 3), 1.5f * s, ink);
+        break;
+    case TAB_DEBUG:
+        c.d->AddCircle(p, 5.5f * s, ink, 12, line);
+        c.d->AddLine(pt(-8, 0), pt(8, 0), ink, line);
+        c.d->AddLine(pt(0, -8), pt(0, 8), ink, line);
+        break;
+    case TAB_ENV:
+        for (int i = -4; i <= 4; i += 4) {
+            c.d->AddLine(pt(-7, i), pt(7, i), ink, line);
+            c.d->AddCircleFilled(pt(i, i), 1.7f * s, ink);
+        }
+        break;
+    default: ui::diamond(c, p, 6 * s, ink); break;
+    }
+}
+
 void draw_options(ui::Ctx& c) {
     const float s = c.s, hh = banner_h(c);
     ui::banner(c, hh);
@@ -4913,14 +4978,18 @@ void draw_options(ui::Ctx& c) {
         if (!tab_shown(i)) continue;   // (the Mods tab without mods)
         // (the Motion page: under Controls; the FPS counter details: under Gameplay)
         const bool shown = i == (cur_tab == TAB_MOTION ? TAB_CONTROLS : cur_tab == TAB_FPS_DEV ? TAB_GAMEPLAY : cur_tab);
+        const ImU32 ink = shown ? ui::kInkBright : ui::kBannerInk;
         if (shown || i == hover_tab) {
-            c.d->AddRectFilled(ImVec2(x, 0), ImVec2(x + tw[i], hh - 3 * s), shown ? ui::kTabInset : ui::alpha(ui::kTabInset, 0.35f));
+            c.d->AddRectFilled(ImVec2(x + 2 * s, ty - 18 * s), ImVec2(x + tw[i] - 2 * s, ty + 18 * s),
+                               shown ? ui::kTabInset : ui::alpha(ui::kTabInset, 0.23f), 9 * s);
             if (shown) {
-                c.d->AddLine(ImVec2(x + 1, 0), ImVec2(x + 1, hh - 3 * s), ui::rgba(52, 34, 16), std::max(1.0f, s));
-                c.d->AddLine(ImVec2(x + tw[i] - 1, 0), ImVec2(x + tw[i] - 1, hh - 3 * s), ui::rgba(52, 34, 16), std::max(1.0f, s));
+                const float heat = 0.83f + 0.17f * static_cast<float>(std::sin(ImGui::GetTime() * 2.0));
+                c.d->AddRectFilled(ImVec2(x + 12 * s, ty + 15 * s), ImVec2(x + tw[i] - 12 * s, ty + 17 * s),
+                                   ui::alpha(ui::kGoldHi, heat), s);
             }
         }
-        ui::text_mid(c, c.f.heading, 23 * s, x + 28 * s, ty, shown ? ui::kInkBright : ui::kBannerInk, tab_titles[i]);
+        tab_icon(c, i, ImVec2(x + 16 * s, ty), ink);
+        ui::text_mid(c, c.f.heading, 23 * s, x + 30 * s, ty, ink, tab_titles[i]);
         hits.add(x, 0, x + tw[i], hh, menu_hit::kTab, i);
         x += tw[i];
     }
@@ -4961,6 +5030,7 @@ void draw_options(ui::Ctx& c) {
         if (fit > 0) ui::text_mid_right(c, c.f.body, fit, right, vy, ui::kBannerInk, ver.c_str());
         if (name_fit > 0) ui::text_mid_right(c, c.f.body, name_fit, right, ty + 9 * s, ui::alpha(ui::kBannerInk, 0.8f), name.c_str());
     }
+    const SettingsPageFade fade(*c.d, cur_tab);
     // the rows, in the column; the help beside it
     float cx0, cx1, hx0, hx1;
     bool narrow;
@@ -5786,6 +5856,7 @@ float menu_ox = 0;   // (the menu's column's left edge in the window: more than 
 void draw_menu(ui::Ctx& c) {
     if (!(tune_mode && page == 0)) c.d->AddRectFilled(ImVec2(0, 0), ImVec2(c.w, c.h), ui::rgba(8, 5, 2, ui::kDimAlpha));   // (the game behind, dimmed)
     ui::Ctx k = c;
+    k.selection_fire = true;
     k.w = std::min(c.w, std::floor(c.h * 16.0f / 9.0f + 0.5f));
     menu_ox = std::floor((c.w - k.w) * 0.5f);
     const int vtx0 = c.d->VtxBuffer.Size, cmd0 = c.d->CmdBuffer.Size;
@@ -6353,25 +6424,26 @@ void draw_startup(ui::Ctx& c) {
     }
     const float s = c.s, w = c.w, h = c.h, cx = w * 0.5f, k = s * 0.86f;   // (k: the scale of what is under the logo)
     const int64_t now = prof_now();
+    const int first = c.d->VtxBuffer.Size;
+    const bool fast = startup_transient.load(std::memory_order_relaxed);
     int64_t transient_at = startup_transient_at.load(std::memory_order_relaxed);
-    float transient_fade_out = 0.0f;
+    float transient_fade_out = 0.0f, elapsed = 0.0f;
     if (startup_transient.load(std::memory_order_relaxed) && transient_at <= 0) {
-        startup_transient_at.compare_exchange_strong(transient_at, now, std::memory_order_relaxed);
+        if (startup_transient_at.compare_exchange_strong(transient_at, now, std::memory_order_relaxed))
+            logf("vk: fast startup splash drawn");
         transient_at = startup_transient_at.load(std::memory_order_relaxed);
     }
     if (startup_transient.load(std::memory_order_relaxed) && transient_at > 0) {
-        const float elapsed = static_cast<float>((prof_now() - transient_at) / 1e9);
-        transient_fade_out = std::clamp((elapsed - 1.0f) / 0.42f, 0.0f, 1.0f);
-        v.title = "Starting game";
-        v.left = "Loading game";
-        v.right.clear();
-        v.fraction = 0.18 + 0.12 * (0.5 + 0.5 * std::sin(elapsed * 4.2f));
-        v.pct = "";
+        elapsed = static_cast<float>((now - transient_at) / 1e9);
+        const float t = std::clamp((elapsed - 1.18f) / 0.54f, 0.0f, 1.0f);
+        transient_fade_out = t * t * (3.0f - 2.0f * t);
+        v.left = "Reusing your cache. New shaders are prepared as needed.";
+        v.fraction = -1;
     }
     // A newly created swapchain can be black before the first complete UI frame. Bring the existing Red Tunic screen in
-    // over a warm background instead of exposing that black frame; the ending still fades this same image to black.
-    const float fade_in = transient_at > 0
-        ? std::clamp(static_cast<float>((now - transient_at) / 1e9) / 0.32f, 0.0f, 1.0f) : 1.0f;
+    // over a warm background instead of exposing that black frame, then reveal the game as the overlay fades.
+    const float t_in = fast ? std::clamp(elapsed / 0.32f, 0.0f, 1.0f) : 1.0f;
+    const float fade_in = t_in * t_in * (3.0f - 2.0f * t_in);
     c.d->AddRectFilled(ImVec2(0, 0), ImVec2(w, h), ui::rgba(28, 10, 12));
     static int64_t fire_since = now, last_frame = now;
     static float shown_fraction = 0;
@@ -6398,7 +6470,16 @@ void draw_startup(ui::Ctx& c) {
         ui::text_centre(c, c.f.heading, 24 * k, ImVec2(cx, y + 20 * k), ui::kInk, v.title.c_str());
         const float x0 = cx - 270 * k, x1 = cx + 270 * k, by = y + 64 * k;
         float under = by;
-        if (v.fraction >= 0) {   // (the bar as a value cell: a dark cell, gold inside, the percentage on it)
+        if (fast) {
+            c.d->AddRectFilled(ImVec2(x0, by), ImVec2(x1, by + 5 * k), ui::kCellDark, 2.5f * k);
+            const float width = 110 * k;
+            const float x = x0 - width + (x1 - x0 + width) * std::fmod(elapsed * 0.65f, 1.0f);
+            c.d->PushClipRect(ImVec2(x0, by), ImVec2(x1, by + 5 * k), true);
+            c.d->AddRectFilledMultiColor(ImVec2(x, by), ImVec2(x + width, by + 5 * k),
+                                        ui::alpha(ui::kAccent, 0), ui::kGoldHi, ui::kGoldHi, ui::alpha(ui::kAccent, 0));
+            c.d->PopClipRect();
+            under = by + 5 * k;
+        } else if (v.fraction >= 0) {   // (the bar as a value cell: a dark cell, gold inside, the percentage on it)
             const float target = static_cast<float>(std::clamp(v.fraction, 0.0, 1.0));
             if (target < shown_fraction || target == 1.0f) shown_fraction = target;
             else shown_fraction += (target - shown_fraction) * (1.0f - std::exp(-12.0f * dt));
@@ -6429,7 +6510,8 @@ void draw_startup(ui::Ctx& c) {
     if (const float f = startup_fade.load(std::memory_order_relaxed); f > 0)   // (the end: to black, the game's first frame next)
         c.d->AddRectFilled(ImVec2(0, 0), ImVec2(w, h), ui::rgba(0, 0, 0, (int)(std::min(f, 1.0f) * 255 + 0.5f)));
     if (transient_fade_out > 0.0f)
-        c.d->AddRectFilled(ImVec2(0, 0), ImVec2(w, h), ui::rgba(0, 0, 0, (int)(transient_fade_out * 255 + 0.5f)));
+        for (int i = first; i < c.d->VtxBuffer.Size; ++i)
+            c.d->VtxBuffer[i].col = ui::alpha(c.d->VtxBuffer[i].col, 1.0f - transient_fade_out);
 }
 
 } // namespace
@@ -6475,7 +6557,7 @@ void startup_screen(const StartupView* view) {
         std::lock_guard lk(startup_mu);
         startup = v;
     }
-    if (v.title == "Starting game") {
+    if (v.title == "Fast startup enabled") {
         startup_transient_at.store(0, std::memory_order_relaxed);
         startup_transient.store(true, std::memory_order_release);
     }
@@ -8134,7 +8216,7 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
         draw_startup(c);   // (under the menu)
         if (transient && began > 0) {
             const float elapsed = static_cast<float>((prof_now() - began) / 1e9);
-            if (elapsed >= 1.42f) startup_screen(nullptr);
+            if (elapsed >= 1.72f) startup_screen(nullptr);
         }
     }   // (under the menu)
     if (menu_visible) draw_menu_at_opacity(c, opacity);

@@ -24,12 +24,14 @@ def main():
     source = a.source.read_text(encoding="utf-8")
     fn = block(source, "void menu_record(")
     fade = block(source, "float settings_opacity(").replace("settings_opacity", "actual_settings_opacity", 1)
+    tab_fade = block(source, "struct SettingsPageFade {") + ";"
     fixture = r'''#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
 using VkCommandBuffer = int;
 struct { bool show_fps = false; } opts;
@@ -40,9 +42,22 @@ void startup_screen(const char*) {}
 std::string calls;
 bool can_draw = true;
 float ease_step = 0;
-int64_t prof_now() { return 1000; }
+int64_t clock_ns = 1000;
+int64_t prof_now() { return clock_ns; }
+struct ImDrawList {
+    struct Vertex { unsigned col = 0xffffffffu; };
+    struct {
+        std::vector<Vertex> vertices;
+        int Size = 0;
+        Vertex& operator[](int i) { return vertices[i]; }
+    } VtxBuffer;
+    void vertex() { VtxBuffer.vertices.emplace_back(); ++VtxBuffer.Size; }
+};
 namespace ui {
 struct Ctx {};
+unsigned alpha(unsigned col, float scale) {
+    return (col & 0xffffffu) | (static_cast<unsigned>((col >> 24) * scale) << 24);
+}
 bool begin(uint32_t, uint32_t) { calls += "b"; return can_draw; }
 void idle() { calls += "i"; }
 void record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) { CHECK(cmd == 1 && index == 2 && w == 640 && h == 360); calls += "r"; }
@@ -61,7 +76,7 @@ void draw_menu_at_opacity(ui::Ctx&, float) { calls += "m"; }
 void draw_fps(ui::Ctx&, bool under_banner) { calls += under_banner ? "F" : "f"; }
 std::atomic<int64_t> notice_until{0};   // (the Travel page's "picture saved" line: none here)
 void draw_travel_notice(ui::Ctx&) { calls += "n"; }
-''' + fade + "\n" + fn + r'''
+''' + fade + "\n" + tab_fade + "\n" + fn + r'''
 int main() {
     CHECK(actual_settings_opacity(false, 1) == 0.0f);
     CHECK(actual_settings_opacity(true, 1000000) == 0.0f);
@@ -93,7 +108,22 @@ int main() {
         want += "dr";   // (the recorder boundary right before the recording)
         CHECK(calls == want);
     }
-    std::printf("PASS: one ImGui frame and recording for whatever shows, in order, nothing while nothing shows\n");
+    ImDrawList list;
+    list.vertex();
+    { const SettingsPageFade page(list, 0); list.vertex(); }
+    CHECK((list.VtxBuffer[1].col >> 24) == 255);
+    { const SettingsPageFade page(list, 1); list.vertex(); }
+    CHECK((list.VtxBuffer[0].col >> 24) == 255);
+    CHECK((list.VtxBuffer[2].col >> 24) == 56);
+    clock_ns += 90000000;
+    { const SettingsPageFade page(list, 1); list.vertex(); }
+    CHECK((list.VtxBuffer[3].col >> 24) == 155);
+    clock_ns += 90000000;
+    { const SettingsPageFade page(list, 1); list.vertex(); }
+    CHECK((list.VtxBuffer[4].col >> 24) == 255);
+    { const SettingsPageFade page(list, 2); list.vertex(); }
+    CHECK((list.VtxBuffer[5].col >> 24) == 56);
+    std::printf("PASS: overlays record in order and tab transitions fade only their page content\n");
 }
 '''
     with tempfile.TemporaryDirectory(prefix="fps-overlay-") as tmp:

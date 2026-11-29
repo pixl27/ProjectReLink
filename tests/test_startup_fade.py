@@ -20,19 +20,23 @@ def main():
     main_cpp = (ROOT / "gpu/vk/vk_main.cpp").read_text(encoding="utf-8")
     menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
     started = main_cpp[main_cpp.index("bool started_up() {"):main_cpp.index("int start(void* hwnd) {")]
-    igpu = started[started.index("if (!prepare_all && igpu_prepares_in_play() && precompile_wanted()) {"):]
-    if 'view.title = "Starting game";' not in igpu or "startup_screen(&view);" not in igpu:
-        raise SystemExit("the integrated-GPU in-play shader path does not show the startup screen")
-    if "startup_transient_at.compare_exchange_strong" not in menu or "Loading game" not in menu:
-        raise SystemExit("the in-play startup screen does not start its animation on its first visible frame")
-    if "v.fraction = 0.18 + 0.12" not in menu or "startup_transient_at.store(0" not in menu:
-        raise SystemExit("the in-play startup bar is not visibly animated")
-    if "ui::rgba(28, 10, 12, (int)(255 * (1.0f - fade_in)))" not in menu:
-        raise SystemExit("the in-play startup screen does not fade in over a warm background")
-    if "transient_fade_out = std::clamp((elapsed - 1.0f) / 0.42f" not in menu or \
-            "ui::rgba(0, 0, 0, (int)(transient_fade_out * 255 + 0.5f))" not in menu or \
-            "if (elapsed >= 1.42f) startup_screen(nullptr);" not in menu:
-        raise SystemExit("the in-play startup screen does not fade away")
+    need(started, r'const auto fast_start = \[\] \{.*?precompile_index_only\(\);.*?if \(!dev.offscreen\).*?'
+                  r'view.title = "Fast startup enabled";.*?startup_screen\(&view\);',
+         "fast startup must reuse the index and show the windowed splash")
+    need(started, r"if \(!precompile_wanted\(\)\) \{\s*fast_start\(\);\s*return true;",
+         "explicitly disabling preload must show the splash without entering preparation")
+    need(started, r"if \(!prepare_all && igpu_prepares_in_play\(\)\).*?fast_start\(\);",
+         "the integrated GPU on-demand path must use the splash too")
+    need(menu, r"startup_transient_at.compare_exchange_strong.*?elapsed = .*?v\.fraction = -1;",
+         "the indeterminate splash starts on its first visible frame")
+    need(menu, r"std::fmod\(elapsed \* 0\.65f, 1\.0f\).*?AddRectFilledMultiColor",
+         "the fast startup indicator moves with elapsed time")
+    need(menu, r"t_in \* t_in \* \(3\.0f - 2\.0f \* t_in\).*?255 \* \(1\.0f - fade_in\)",
+         "the fast startup splash eases in over the warm background")
+    need(menu, r"transient_fade_out = t \* t \* \(3\.0f - 2\.0f \* t\).*?"
+               r"c\.d->VtxBuffer\[i\]\.col = ui::alpha\(c\.d->VtxBuffer\[i\]\.col, 1\.0f - transient_fade_out\).*?"
+               r"if \(elapsed >= 1\.72f\) startup_screen\(nullptr\);",
+         "fast startup must reveal the game underneath and clear itself")
     prep = main_cpp[main_cpp.index("void prepare_with_screen() {"):main_cpp.index("bool started_up() {")]
     need(prep, r"if \(shown >= 1\.5 && !paint_stop\.load\(\)\)", "the fade is not skipped after a short screen")
     need(prep, r"/ 0\.4;.*?startup_fade_to\(\(float\)std::min\(f, 1\.0\)\).*?present_image", "the fade does not run 0.4 s and present")

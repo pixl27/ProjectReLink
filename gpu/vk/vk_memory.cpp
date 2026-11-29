@@ -2016,6 +2016,33 @@ void publish_tex_spans(uint64_t frame) {
     tex_cap_ranges.swap(v);
     cap_ranges_ver++;
 }
+// Hold an immutable range generation across the scan. Publishing a newer
+// generation cannot change the ranges a submission already took ownership of.
+struct CaptureRangesSnapshot {
+    uint64_t version;
+    std::vector<std::pair<uint64_t, uint64_t>> merged, textures;
+};
+
+bool capture_union_shared() {
+    static const bool enabled = env_on("RX_VK_CAP_UNION_SHARE");
+    return enabled;
+}
+
+// cap_ranges_mu held.
+std::shared_ptr<const CaptureRangesSnapshot> capture_snapshot_locked() {
+    static std::shared_ptr<const CaptureRangesSnapshot> snapshot;
+    if (!snapshot || snapshot->version != cap_ranges_ver) {
+        auto next = std::make_shared<CaptureRangesSnapshot>();
+        next->version = cap_ranges_ver;
+        next->merged = cap_ranges;
+        next->merged.insert(next->merged.end(), tex_cap_ranges.begin(), tex_cap_ranges.end());
+        next->merged.insert(next->merged.end(), pool_cap_ranges.begin(), pool_cap_ranges.end());
+        next->merged = ranges_merged(std::move(next->merged));
+        next->textures = ranges_merged(tex_cap_ranges);
+        snapshot = std::move(next);
+    }
+    return snapshot;
+}
 /// the captures' ranges: the mirrored imports (clipped to the pools with RX_VK_CAP_ONLY_GPU=1), the texture storage, the small
 /// pools; their union, sorted and merged (cap_ranges_mu held). The left-out ranges published for the check
 std::vector<std::pair<uint64_t, uint64_t>> capture_union_locked() {
@@ -3284,36 +3311,43 @@ std::unique_ptr<Capture> capture_make() {
     // collection, over every GPU range, is ~20 ms: 4 of them a frame on the game's thread made it crawl. The replay's
     // collection takes the rest, as before)
     // (the list the replay publishes when it makes mirrors: pools_mu here waited ~40 ms a submit for the replay)
-    static thread_local std::vector<std::pair<uint64_t, uint64_t>> mirrored;
-    static thread_local std::vector<std::pair<uint64_t, uint64_t>> texr;   // (tex_cap_ranges, sorted and merged: the staged pages)
+    static thread_local std::vector<std::pair<uint64_t, uint64_t>> local_mirrored;
+    static thread_local std::vector<std::pair<uint64_t, uint64_t>> local_texr;   // (tex_cap_ranges, sorted and merged: the staged pages)
+    std::shared_ptr<const CaptureRangesSnapshot> snapshot;
     {   // (and the texture storage the replay uploads from: see "texture storage in the capture"; and the small pools)
         std::lock_guard lk(cap_ranges_mu);
         captures_made++;
         refresh_pool_ranges_locked();
-        static thread_local uint64_t ver = 0;
-        if (ver != cap_ranges_ver) {   // (the three lists overlap: their union, sorted, once each time one changes)
-            ver = cap_ranges_ver;
-            std::vector<std::pair<uint64_t, uint64_t>> all = cap_ranges;
-            all.insert(all.end(), tex_cap_ranges.begin(), tex_cap_ranges.end());
-            all.insert(all.end(), pool_cap_ranges.begin(), pool_cap_ranges.end());
-            std::sort(all.begin(), all.end());
-            mirrored.clear();
-            for (const auto& r : all) {
-                if (!mirrored.empty() && r.first <= mirrored.back().second)
-                    mirrored.back().second = std::max(mirrored.back().second, r.second);
-                else
-                    mirrored.push_back(r);
+        if (capture_union_shared()) {
+            snapshot = capture_snapshot_locked();
+        } else {
+            static thread_local uint64_t ver = 0;
+            if (ver != cap_ranges_ver) {   // (the three lists overlap: their union, sorted, once each time one changes)
+                ver = cap_ranges_ver;
+                std::vector<std::pair<uint64_t, uint64_t>> all = cap_ranges;
+                all.insert(all.end(), tex_cap_ranges.begin(), tex_cap_ranges.end());
+                all.insert(all.end(), pool_cap_ranges.begin(), pool_cap_ranges.end());
+                std::sort(all.begin(), all.end());
+                local_mirrored.clear();
+                for (const auto& r : all) {
+                    if (!local_mirrored.empty() && r.first <= local_mirrored.back().second)
+                        local_mirrored.back().second = std::max(local_mirrored.back().second, r.second);
+                    else
+                        local_mirrored.push_back(r);
+                }
+                local_texr = tex_cap_ranges;
+                std::sort(local_texr.begin(), local_texr.end());
+                size_t m = 0;
+                for (const auto& r : local_texr) {
+                    if (m && r.first <= local_texr[m - 1].second) local_texr[m - 1].second = std::max(local_texr[m - 1].second, r.second);
+                    else local_texr[m++] = r;
+                }
+                local_texr.resize(m);
             }
-            texr = tex_cap_ranges;
-            std::sort(texr.begin(), texr.end());
-            size_t m = 0;
-            for (const auto& r : texr) {
-                if (m && r.first <= texr[m - 1].second) texr[m - 1].second = std::max(texr[m - 1].second, r.second);
-                else texr[m++] = r;
-            }
-            texr.resize(m);
         }
     }
+    const auto& mirrored = snapshot ? snapshot->merged : local_mirrored;
+    const auto& texr = snapshot ? snapshot->textures : local_texr;
     captures_seen.store(true, std::memory_order_relaxed);
     const auto t_lock = std::chrono::steady_clock::now();
     uint32_t* pages = nullptr;
@@ -3416,6 +3450,11 @@ const std::vector<std::pair<uint64_t, uint64_t>>& capture_ranges_merged() {
     if (!capture_on() || !captures_seen.load(std::memory_order_relaxed)) return none;
     std::lock_guard lk(cap_ranges_mu);
     refresh_pool_ranges_locked();   // (a pool made since the last capture: the next one takes its pages, not this)
+    if (capture_union_shared()) {
+        static thread_local std::shared_ptr<const CaptureRangesSnapshot> snapshot;
+        snapshot = capture_snapshot_locked();
+        return snapshot->merged;
+    }
     if (ver != cap_ranges_ver) {
         ver = cap_ranges_ver;
         std::vector<std::pair<uint64_t, uint64_t>> all = cap_ranges;
@@ -6480,6 +6519,7 @@ void publish_cap_ranges() {
     for (const auto& [lo, pool] : imported)
         if (pool.mstate == Pool::MIRROR_ON || pool.was_mirrored) v.push_back({pool.lo, pool.hi});
     std::lock_guard lk(cap_ranges_mu);
+    if (capture_union_shared() && cap_ranges == v) return;
     cap_ranges.swap(v);
     cap_ranges_ver++;
 }

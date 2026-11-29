@@ -1,0 +1,3 @@
+| Date | Build | OS / desktop | GPU / driver | CPU / RAM | Settings | Where | Result |
+|---|---|---|---|---|---|---|---|
+| 2026-11-29 | Red Tunic 5.1.0 local MSVC-target build | Windows 11 build 26300 | Radeon Vega 1002:15e7, 0x800117 | Ryzen 5 5625U, 16 GB | 720p Vega, headless, startup precompile off, capture sharing on | KokiriForest_Child, repository save | On1 kept 431 program keys from the installed-cache sample. For 17 capture summaries covering 1,200–2,100 ranges the median was 0.23 ms per submit. The 227 gameplay frames had 51.9 ms median and 142.7 ms p95 frame time. Off1 lacked a comparable gameplay sample. |

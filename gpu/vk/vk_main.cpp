@@ -2035,22 +2035,31 @@ bool started_up() {
         return true;
     }
     const bool prepare_all = precompile_wanted() && compile_all();
-    if (!prepare_all && igpu_prepares_in_play() && precompile_wanted()) {
+    const auto fast_start = [] {
+        precompile_index_only();
+        if (!dev.offscreen) {
+            StartupView view;
+            view.title = "Fast startup enabled";
+            startup_screen(&view);
+        }
+    };
+    if (!precompile_wanted()) {
+        fast_start();
+        return true;
+    }
+    if (!prepare_all && igpu_prepares_in_play()) {
         logf("vk: an integrated GPU (%s): the shaders and pipelines are made when each is first drawn, none before the game "
              "(RX_VK_PREPARE_IGPU=1: before it)", dev.props.deviceName);
-        precompile_index_only();
-        StartupView view;
-        view.title = "Starting game";
-        startup_screen(&view);
+        fast_start();
         return true;
     }
     if (FILE* f = prepare_all ? nullptr : fopen(skipped_path().c_str(), "rb")) {
         fclose(f);
         logf("vk: the shaders' preparation was skipped at the build: left to when each is first drawn");
-        precompile_index_only();
+        fast_start();
         return true;
     }
-    if (precompile_wanted()) {   // (a release build, before the game: nothing to build during play)
+    {   // Prepare before play when requested.
         if (!dev.offscreen) {
             prepare_with_screen();
             return true;
@@ -2104,8 +2113,6 @@ bool started_up() {
         precompile_run(progress);
         if (update) prepare_background();
         if (console) CloseHandle(console), console = nullptr, FreeConsole();
-    } else {
-        precompile_index_only();
     }
     return true;
 }
