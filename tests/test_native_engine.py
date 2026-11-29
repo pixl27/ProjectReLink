@@ -27,7 +27,7 @@ GAME_FLAGS = ["-march=" + (os.environ.get("RX_MARCH") or host_march()), "-ffp-co
 def check_tree():
     """The native tree stands alone: its own headers and the standard library only (no lifted code, no OS layer header)."""
     for path in sorted(NATIVE.rglob("*")):
-        if path.suffix not in (".h", ".cpp"):
+        if path.suffix not in (".h", ".hpp", ".cpp"):
             continue
         for inc in re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', path.read_text(encoding="utf-8"), re.M):
             if "/" in inc and not inc.startswith("hl/"):
@@ -52,7 +52,8 @@ def main():
         for src in sources:
             obj = Path(tmp) / (Path(src).relative_to(NATIVE / "src").as_posix().replace("/", "_")[:-4] + ".o")
             subprocess.run([args.cxx, "-std=c++20", "-O1", *GAME_FLAGS, "-Wall", "-Wextra", "-Werror", "-pthread",
-                            "-I", str(NATIVE / "include"), "-c", src, "-o", str(obj)], check=True)
+                            "-I", str(NATIVE / "include"), "-I", str(NATIVE / "include" / "cloth"),
+                            "-c", src, "-o", str(obj)], check=True)
             objects.append(str(obj))
         for test in tests:
             exe = Path(tmp) / (test.stem + ".exe")
