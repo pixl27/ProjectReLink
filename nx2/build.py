@@ -2002,8 +2002,8 @@ def main():
         for src in native_sources():
             name = os.path.relpath(src, os.path.join(NATIVE, "src")).replace(os.sep, "_")[:-4]
             cloth = name.startswith("cloth_")
-            source_flags = nflags + ["-I" + os.path.join(NATIVE, "include", "cloth"), "-mavx2", "-mfma", "-ffp-contract=off"] if cloth else nflags
-            jobs.append((ncxx, src, os.path.join(obj_dir, "native_" + name + ".o"), source_flags, ndeps))
+            native_unit_options = nflags + ["-I" + os.path.join(NATIVE, "include", "cloth"), "-mavx2", "-mfma", "-ffp-contract=off"] if cloth else nflags
+            jobs.append((ncxx, src, os.path.join(obj_dir, "native_" + name + ".o"), native_unit_options, ndeps))
     # (HOOKSHOT_TRACY) the lifted game code's own zones: nx2/tracy_funcs.py. The listed functions' wrappers are a file of
     # the build's own; a chunk whose listed function's indirect calls are zones too (`calls`) is compiled again with a
     # header that says where; the chunks' objects are given their wrappers' names after the compile (tracy_patch, below).
