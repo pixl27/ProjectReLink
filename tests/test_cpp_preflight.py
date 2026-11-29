@@ -114,6 +114,26 @@ class CppPreflightTests(unittest.TestCase):
         self.assertIn("@@error Your Visual Studio is too old", output.getvalue())
         self.assertIn("Visual Studio 2022", output.getvalue())
 
+    def test_missing_bundled_cxx_reports_package_problem(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit), \
+                mock.patch.object(make_game.subprocess, "run") as compile_run:
+            make_game.check_cpp_library(Toolchain(str(self.root / "missing-clang++")), mingw=True)
+        compile_run.assert_not_called()
+        self.assertIn("@@error The builder's C++ compiler is missing", output.getvalue())
+
+    def test_bundled_cpp_failure_reports_llvm_mingw(self):
+        compiler = self.root / "clang++.exe"
+        compiler.touch()
+        result = subprocess.CompletedProcess([], 1, "", "error: authored C++ headers failure\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit), \
+                mock.patch.object(make_game.subprocess, "run", return_value=result):
+            make_game.check_cpp_library(Toolchain(str(compiler)), mingw=True)
+        self.assertIn("@@error The builder's llvm-mingw C++ compiler or headers", output.getvalue())
+        self.assertIn("authored C++ headers failure", output.getvalue())
+        self.assertNotIn("Visual Studio", output.getvalue())
+
     def test_library_failure_stops_check_and_build_before_reading_input(self):
         for check_only in (True, False):
             with self.subTest(check_only=check_only), contextlib.ExitStack() as stack:

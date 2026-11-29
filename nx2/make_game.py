@@ -789,8 +789,11 @@ def link_test(toolchain):
                               [src, "-o", os.path.join(d, "t.exe")], capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
-def check_cpp_library(toolchain):
+def check_cpp_library(toolchain, mingw=False):
     """Check the renderer's C++20 library features before the long build (issues 39 and 100)."""
+    cxx = toolchain.find("clang++")
+    if mingw and not os.path.isfile(cxx):
+        fail("The builder's C++ compiler is missing at %s. Re-extract the complete Builder package and try again." % cxx)
     with tempfile.TemporaryDirectory() as d:
         src = os.path.join(d, "t.cpp")
         with open(src, "w") as f:
@@ -806,10 +809,13 @@ def check_cpp_library(toolchain):
                                   "    std::ranges::sort(entries, [](const Entry& a, const Entry& b) { return a.value < b.value; });",
                                   "    return found != entries.end() && matching != entries.end();",
                                   "}", "")))
-        r = subprocess.run([toolchain.need(toolchain.find("clang++"))] + toolchain.native_target() + ["-std=c++20", "-c", src, "-o", os.path.join(d, "t.o")],
+        r = subprocess.run([toolchain.need(cxx)] + toolchain.native_target() + ["-std=c++20", "-c", src, "-o", os.path.join(d, "t.o")],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         print(r.stdout + r.stderr, flush=True)
+        if mingw:
+            fail("The builder's llvm-mingw C++ compiler or headers could not compile the renderer preflight: %s. "
+                 "Re-extract the complete Builder package, or check the llvm-mingw folder you selected." % compiler_failure(r))
         fail("Your Visual Studio is too old for this game's renderer. Open the Visual Studio Installer, press Update on "
              "Visual Studio 2022 (or install it), then build again.")
 
@@ -980,6 +986,7 @@ def check_mingw():
                  "Hookshot's folder out of it (for example to C:\\Hookshot) and start Hookshot from there." % blocked)
         fail("The builder's own compiler (tools/llvm-mingw) could not build a test program: %s. Unpack the zip again into a folder "
              "your antivirus allows." % compiler_failure(r))
+    check_cpp_library(toolchain, mingw=True)
     print("the compiler: %s (no Visual Studio needed)" % os.environ["HOOKSHOT_MINGW"], flush=True)
 
 
