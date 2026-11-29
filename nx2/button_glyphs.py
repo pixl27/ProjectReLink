@@ -1,4 +1,4 @@
-"""(relink) Button prompts for Xbox and PlayStation controllers, made from the player's own RomFS at every build
+"""(relink) Button prompts for Xbox and PlayStation controllers and for the keyboard, made from the player's own RomFS at every build
 (nx2/make_game.py), into <game folder>/prompts/: the game's External font (Font2/Scalable/External.Nin_Ounce_NVN2.bfotf.zs,
 the font of the button glyphs U+E040..U+E092) decoded, with ReLink's own button labels added, one font per family.
 
@@ -11,6 +11,12 @@ of the twelve Switch-button code points (A U+E040 ... RS-push U+E057) its own 2-
 place to follow the player's bindings; as written, they hold the labels of ReLink's default bindings. Every other code
 point maps to the original glyph, with its outline and advance unchanged; the game's own Switch glyphs stay in the font.
 The font's empty glyphs that nothing maps to are left out to make room.
+
+keyboard.otf: the same, with a key cap for each key a Switch button can be bound to (KEYS: letters, digits, Space,
+Shift, Ctrl, Alt, Tab, Enter, Esc, the arrows, F1 to F12, ...; the mouse's buttons as a mouse), the key's name drawn with
+a pixel alphabet whose letters and caps are global subroutines the keys share. As many keys as the font has room for,
+most wanted first (ReLink's default keys always, or no keyboard.otf at all); a Switch button bound to a key left out
+keeps the game's glyph. Without it the pads' fonts are still made.
 
 prompts.txt: what the host (host/prompts.c) needs to patch the fonts and wrap them as the game's file is wrapped, one
 record a line (see write_sidecar).
@@ -587,6 +593,299 @@ def art(xbox, position, cls):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# The keyboard's labels: a key cap with the key's name knocked out of it, for each key a Switch button can be bound to
+# (host/nn_hid.c key_<button>: Windows key codes, a mouse button's too); the mouse's buttons are a mouse. The names are
+# drawn with a pixel alphabet (5 x 7 cells), its letters and the caps kept once each as global subroutines that every
+# key's glyph calls, so that some seventy keys take little more room than the twelve pad labels.
+
+KEYBOARD = "keyboard"
+CELL_W, CELL_H = 46, 42          # (a pixel of the alphabet: a letter is 230 x 294, the pad letters' cap height)
+CAP_Y0, CAP_Y1, CAP_R, CAP_IN = 30, 572, 96, 30   # (the key cap: its bottom and top, its corners, its inset in the advance)
+TEXT_CY = 301                    # (the name's centre, the face buttons' centre)
+
+PIXELS = {
+    "A": (".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
+    "B": ("####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."),
+    "C": (".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."),
+    "D": ("####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."),
+    "E": ("#####", "#....", "#....", "####.", "#....", "#....", "#####"),
+    "F": ("#####", "#....", "#....", "####.", "#....", "#....", "#...."),
+    "G": (".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"),
+    "H": ("#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
+    "I": ("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"),
+    "J": ("..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."),
+    "K": ("#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"),
+    "L": ("#....", "#....", "#....", "#....", "#....", "#....", "#####"),
+    "M": ("#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"),
+    "N": ("#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#"),
+    "O": (".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
+    "P": ("####.", "#...#", "#...#", "####.", "#....", "#....", "#...."),
+    "Q": (".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"),
+    "R": ("####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"),
+    "S": (".####", "#....", "#....", ".###.", "....#", "....#", "####."),
+    "T": ("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."),
+    "U": ("#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
+    "V": ("#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."),
+    "W": ("#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."),
+    "X": ("#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"),
+    "Y": ("#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."),
+    "Z": ("#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"),
+    "0": (".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."),
+    "1": ("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."),
+    "2": (".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"),
+    "3": ("####.", "....#", "....#", ".###.", "....#", "....#", "####."),
+    "4": ("...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."),
+    "5": ("#####", "#....", "####.", "....#", "....#", "#...#", ".###."),
+    "6": (".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."),
+    "7": ("#####", "....#", "...#.", "..#..", "..#..", "..#..", "..#.."),
+    "8": (".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."),
+    "9": (".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."),
+    # the keys drawn as symbols: the arrows, Shift's hollow arrow, Enter's bent one, the space bar's bracket
+    "up": ("...#...", "..###..", ".#####.", "#######", "..###..", "..###..", "..###.."),
+    "down": ("..###..", "..###..", "..###..", "#######", ".#####.", "..###..", "...#..."),
+    "left": ("...#...", "..##...", ".######", "#######", ".######", "..##...", "...#..."),
+    "right": ("...#...", "...##..", "######.", "#######", "######.", "...##..", "...#..."),
+    "shift": ("...#...", "..#.#..", ".#...#.", "##...##", "..#.#..", "..#.#..", "..###.."),
+    "enter": ("......#", "......#", "..#...#", ".##...#", "#######", ".##....", "..#...."),
+    "space": ("##.......##", "##.......##", "###########"),
+}
+
+# The keys drawn, most wanted first (ReLink's default keys, then the letters and digits, ...): when the font has no room
+# for them all, the last ones are left out and a Switch button bound to one of those keeps the game's own glyph. Each:
+# the Windows key codes that show it, and its name (a text of PIXELS letters, a PIXELS symbol, or a mouse button)
+KEYS = (
+    ((0x45,), "E"), ((0x10, 0xA0, 0xA1), "shift"), ((0x20,), "space"), ((0x01,), "mouse_left"),
+    ((0x11, 0xA2, 0xA3), "CTRL"), ((0x43,), "C"), ((0x51,), "Q"), ((0x52,), "R"), ((0x5A,), "Z"),
+    ((0x02,), "mouse_right"), ((0x58,), "X"), ((0x46,), "F"), ((0x09,), "TAB"), ((0x0D,), "enter"), ((0x4D,), "M"),
+) + tuple(((ord(c),), c) for c in "ABDGHIJKLNOPSTUVWY1234567890") + (
+    ((0x04,), "mouse_middle"), ((0x05,), "M4"), ((0x06,), "M5"), ((0x26,), "up"), ((0x28,), "down"), ((0x25,), "left"),
+    ((0x27,), "right"), ((0x12, 0xA4, 0xA5), "ALT"), ((0x1B,), "ESC"),
+) + tuple(((0x70 + i,), f"F{i + 1}") for i in range(12)) + (
+    ((0x2D,), "INS"), ((0x2E,), "DEL"), ((0x24,), "HOME"), ((0x23,), "END"), ((0x21,), "PGUP"), ((0x22,), "PGDN"),
+    ((0x08,), "BKSP"), ((0x14,), "CAPS"),
+)
+# ReLink's default keys: the key each Switch button is on (host/nn_hid.c key_default, its first key)
+KEY_DEFAULT = {"A": 0x45, "B": 0x10, "X": 0x20, "Y": 0x01, "L": 0x51, "R": 0x52, "ZL": 0x5A, "ZR": 0x58, "Plus": 0x09,
+               "Minus": 0x4D, "LS": 0x11, "RS": 0x43}
+
+
+def pixel_cells(rows):
+    """the filled cells of a bitmap at twice its resolution (column, row from the top), w and h: where two pixels touch
+    only by a corner, the quarter of the more enclosed pixel beside them that holds that corner is filled too (a small
+    step joins them, and no outline touches itself)"""
+    big = {(c, r) for r, row in enumerate(rows) for c, ch in enumerate(row) if ch == "#"}
+    w, h = max(len(row) for row in rows), len(rows)
+    cells = {(2 * c + i, 2 * r + j) for c, r in big for i in (0, 1) for j in (0, 1)}
+
+    def around(c, r):
+        return sum((c + i, r + j) in big for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j)
+    for r in range(h - 1):
+        for c in range(w - 1):
+            a, b, d, e = (c, r) in big, (c + 1, r) in big, (c, r + 1) in big, (c + 1, r + 1) in big
+            if (a and e and not b and not d) or (b and d and not a and not e):
+                pc, pr = max(((c + 1, r), (c, r + 1)) if a else ((c, r), (c + 1, r + 1)), key=lambda q: around(*q))
+                cells.add((2 * pc + (pc == c), 2 * pr + (pr == r)))   # (its quarter at the shared corner)
+    for r in range(2 * h - 1):
+        for c in range(2 * w - 1):
+            a, b, d, e = (c, r) in cells, (c + 1, r) in cells, (c, r + 1) in cells, (c + 1, r + 1) in cells
+            if (a and e and not b and not d) or (b and d and not a and not e):
+                raise ValueError(f"a bitmap whose outline touches itself: {rows}")
+    return cells, 2 * w, 2 * h
+
+
+def pixel_contours(rows, cw=CELL_W, ch=CELL_H):
+    """the outlines of a bitmap of cw x ch pixels, its bottom left corner at (0, 0), y up: ink counterclockwise, holes
+    clockwise"""
+    cells, w, h = pixel_cells(rows)
+    cw, ch = cw / 2, ch / 2
+    nxt = {}                          # (the cells' edges with the ink on their left, in grid corners; y up)
+    for c, r in cells:
+        y = h - 1 - r
+        if (c, r + 1) not in cells:
+            nxt[(c, y)] = (c + 1, y)
+        if (c + 1, r) not in cells:
+            nxt[(c + 1, y)] = (c + 1, y + 1)
+        if (c, r - 1) not in cells:
+            nxt[(c + 1, y + 1)] = (c, y + 1)
+        if (c - 1, r) not in cells:
+            nxt[(c, y + 1)] = (c, y)
+    out = []
+    while nxt:
+        start = min(nxt, key=lambda q: (q[1], q[0]))   # (the lowest, leftmost corner: each contour starts the same way)
+        loop = [start]
+        q = nxt.pop(start)
+        while q != start:
+            loop.append(q)
+            q = nxt.pop(q)
+        pts = [p for i, p in enumerate(loop)            # (the corners only)
+               if (loop[i - 1][0] == p[0]) != (p[0] == loop[(i + 1) % len(loop)][0])]
+        p = Pen()
+        p.poly([(x * cw, y * ch) for x, y in pts])
+        out += p.contours
+    return out
+
+
+def key_name(name):
+    """how a key's name is drawn: [(PIXELS entry, x offset in cells)] and the width in cells"""
+    if name in PIXELS:
+        return [(name, 0)], len(PIXELS[name][0])
+    parts = [(ch, 6 * i) for i, ch in enumerate(name)]
+    return parts, 6 * len(name) - 1
+
+
+def key_advance(name, advances):
+    """a key glyph's advance: the face buttons' for one letter or symbol, wider for a longer name"""
+    if name.startswith("mouse_"):
+        return advances["face"]
+    _, cells = key_name(name)
+    return max(advances["face"], cells * CELL_W + 2 * (CAP_IN + 70))
+
+
+def rrect4(p, x0, y0, x1, y1, r):
+    """a rectangle with the corners' radii r = (bottom left, bottom right, top right, top left), 0 for a square one"""
+    bl, br, tr, tl = r
+    p.move(x0 + bl, y0)
+    p.line(x1 - br, y0)
+    if br:
+        p.arc(x1 - br, y0 + br, br, br, -90, 0)
+    p.line(x1, y1 - tr)
+    if tr:
+        p.arc(x1 - tr, y1 - tr, tr, tr, 0, 90)
+    p.line(x0 + tl, y1)
+    if tl:
+        p.arc(x0 + tl, y1 - tl, tl, tl, 90, 180)
+    p.line(x0, y0 + bl)
+    if bl:
+        p.arc(x0 + bl, y0 + bl, bl, bl, 180, 270)
+    p.close()
+
+
+def mouse(button, adv):
+    """a mouse, the pressed button (left, right, middle) solid and the rest of it hollow"""
+    p = Pen()
+    cx, w, y0, y1 = adv / 2, 380, 20, 584
+    x0, x1 = cx - w / 2, cx + w / 2
+    t, g, split = 46, 40, 330         # (the outline's width, the gaps between the parts, where the buttons end)
+    rrect4(p, x0, y0, x1, y1, (170, 170, 170, 170))
+    gx = g if button != "middle" else 100     # (the middle button: the wide bar between the two)
+    holes = {"left": (x0 + t, split + g / 2, cx - gx / 2, y1 - t, (0, 0, 0, 124)),
+             "right": (cx + gx / 2, split + g / 2, x1 - t, y1 - t, (0, 0, 124, 0)),
+             "body": (x0 + t, y0 + t, x1 - t, split - g / 2, (124, 124, 0, 0))}
+    for part, (a, b, c, d, r) in holes.items():
+        if part != button:
+            q = Pen()
+            rrect4(q, a, b, c, d, tuple(min(v, c - a, d - b) for v in r))   # (no corner wider than the hole)
+            p.contours.append(reverse(q.contours[0]))
+    return p.contours
+
+
+def key_parts(name, advances):
+    """a key's glyph as parts: [(part, (dx, dy))], each part one that several glyphs may share: ("cap", advance) the key
+    cap, ("pixel", entry) a letter or symbol knocked out of it, ("mouse", button) a mouse; and the advance"""
+    adv = key_advance(name, advances)
+    if name.startswith("mouse_"):
+        return [(("mouse", name[6:], adv), (0, 0))], adv
+    letters, cells = key_name(name)
+    rows = len(PIXELS[letters[0][0]])
+    x = round((adv - cells * CELL_W) / 2)
+    y = round(TEXT_CY - rows * CELL_H / 2)
+    return [(("cap", adv), (0, 0))] + [(("pixel", e), (x + dx * CELL_W, y)) for e, dx in letters], adv
+
+
+def shift_arrow(t=44):
+    """Shift's hollow arrow in the box of its PIXELS entry, knocked out (its outline a hole, the inside ink again)"""
+    box, h = len(PIXELS["shift"][0]) * CELL_W, len(PIXELS["shift"]) * CELL_H
+    w = 0.84 * box
+    x0, mid, stem = (box - w) / 2, 0.47 * h, 0.21 * w
+    out = [(x0 + w / 2, h), (x0, mid), (x0 + w / 2 - stem, mid), (x0 + w / 2 - stem, 0), (x0 + w / 2 + stem, 0),
+           (x0 + w / 2 + stem, mid), (x0 + w, mid)]
+    out = out[:1] + out[1:][::-1]     # (counterclockwise: the tip, the right wing, ..., the left wing)
+    lines = []                        # (each side moved inwards, to its left, by t)
+    for a, b in zip(out, out[1:] + out[:1]):
+        n = math.hypot(b[0] - a[0], b[1] - a[1])
+        nx, ny = -(b[1] - a[1]) / n * t, (b[0] - a[0]) / n * t
+        lines.append(((a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny)))
+    inner = [meet(*lines[i - 1], *lines[i]) for i in range(len(lines))]
+    p = Pen()
+    p.poly(out[::-1])
+    p.poly(inner)
+    return p.contours
+
+
+def part_contours(part):
+    """a part's contours, oriented for the glyph: the cap's ink counterclockwise, a letter's the other way (a hole)"""
+    if part[0] == "cap":
+        p = Pen()
+        rrect(p, CAP_IN, CAP_Y0, part[1] - CAP_IN, CAP_Y1, CAP_R, CAP_R)
+        return p.contours
+    if part[0] == "pixel" and part[1] == "shift":
+        return shift_arrow()
+    if part[0] == "pixel":
+        return [reverse(c) for c in pixel_contours(PIXELS[part[1]])]
+    return mouse(part[1], part[2])
+
+
+def first_point(contours):
+    """where path_ops starts drawing the contours"""
+    for c in contours:
+        segs = [s for s in c if len({(round(q[0]), round(q[1])) for q in s[1:]}) > 1]
+        if segs:
+            return round(segs[0][1][0]), round(segs[0][1][1])
+    raise ValueError("a part with nothing to draw")
+
+
+def bias(n):
+    """a Type 2 subroutine index's bias for an INDEX of n"""
+    return 107 if n < 1240 else 1131 if n < 33900 else 32768
+
+
+def key_glyphs(keys, advances, default_w, nominal_w, gsubr_count):
+    """the keys' glyphs: [(name, charstring)], [(advance, lsb)], [box], and the global subroutines they call (to append
+    to the font's gsubr_count). A part used by two glyphs or more is a subroutine, the others are drawn in place"""
+    glyphs = [key_parts(name, advances) for _, name in keys]
+    uses = {}
+    for parts, _ in glyphs:
+        for part, _ in parts:
+            uses[part] = uses.get(part, 0) + 1
+    shared = sorted((p for p, n in uses.items() if n > 1), key=lambda p: (-uses[p], str(p)))
+    if bias(gsubr_count) != bias(gsubr_count + len(shared)):
+        raise Unfit("the keyboard's subroutines would change the font's subroutine numbers")
+    body, start, end, subr = {}, {}, {}, {}
+    for part in uses:
+        contours = part_contours(part)
+        start[part] = first_point(contours)
+        body[part], end[part], _ = path_ops(contours, start[part], move_first=False)
+    gsubrs = []
+    for part in shared:
+        subr[part] = gsubr_count + len(gsubrs) - bias(gsubr_count)
+        gsubrs.append(body[part] + b"\x0b")
+    extra, metrics, boxes = [], [], []
+    for i, (parts, adv) in enumerate(glyphs):
+        out, cur, contours = bytearray(), (0, 0), []
+        for k, (part, (dx, dy)) in enumerate(parts):
+            s = (start[part][0] + dx, start[part][1] + dy)
+            lead = [adv - nominal_w] if k == 0 and adv != default_w else []
+            out += b"".join(cs_num(v) for v in lead + [s[0] - cur[0], s[1] - cur[1]]) + b"\x15"
+            out += cs_num(subr[part]) + b"\x1d" if part in subr else body[part]
+            cur = (end[part][0] + dx, end[part][1] + dy)
+            contours += transform(part_contours(part), lambda q, dx=dx, dy=dy: (q[0] + dx, q[1] + dy))
+        box = bbox(contours)
+        extra.append((f"kb.{i}", bytes(out + b"\x0e")))
+        metrics.append((adv, round(box[0])))
+        boxes.append(box)
+    return extra, metrics, boxes, gsubrs
+
+
+def key_contours(name, advances):
+    """a key's glyph as plain contours (for the test and the contact sheet)"""
+    parts, adv = key_parts(name, advances)
+    out = []
+    for part, (dx, dy) in parts:
+        out += transform(part_contours(part), lambda q, dx=dx, dy=dy: (q[0] + dx, q[1] + dy))
+    return out, adv
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # CFF
 
 def cs_num(v):
@@ -601,12 +900,13 @@ def cs_num(v):
     return b"\x1c" + struct.pack(">h", v)
 
 
-def charstring(contours, width):
-    """a Type 2 charstring of the contours, width the first operand or None. Lines along an axis go in hlineto and
-    vlineto runs, curves that start along one axis and end along the other in hvcurveto and vhcurveto runs, the others
-    in rlineto and rrcurveto; each contour starts with rmoveto and closes by itself"""
+def path_ops(contours, cur, lead=(), move_first=True):
+    """the Type 2 operators that draw the contours from the point cur: lines along an axis go in hlineto and vlineto
+    runs, curves that start along one axis and end along the other in hvcurveto and vhcurveto runs, the others in rlineto
+    and rrcurveto; each contour starts with rmoveto (lead: operands before the first one's, the width) and closes by
+    itself. move_first False: the first contour's rmoveto left out, cur being its start (a subroutine's body). Returns
+    the bytes, the point they end on and whether they drew anything"""
     out = bytearray()
-    cur = (0, 0)
     first = True
     for c in contours:
         segs = [(s[0], [(round(q[0]), round(q[1])) for q in s[1:]]) for s in c]
@@ -616,8 +916,12 @@ def charstring(contours, width):
         if not segs:
             continue
         start = segs[0][1][0]
-        args = ([width] if first and width is not None else []) + [start[0] - cur[0], start[1] - cur[1]]
-        out += b"".join(cs_num(v) for v in args) + b"\x15"
+        if first and not move_first:
+            if start != cur:
+                raise ValueError("a subroutine's body that does not start where it is called")
+        else:
+            args = (list(lead) if first else []) + [start[0] - cur[0], start[1] - cur[1]]
+            out += b"".join(cs_num(v) for v in args) + b""
         first = False
         cur = start
         steps = []                  # (kind, operands): kind h or v (a line along x or y), l (any line), hv or vh
@@ -653,9 +957,15 @@ def charstring(contours, width):
                 op = 5 if kind == "l" else 8
             out += b"".join(cs_num(v) for v in run) + bytes([op])
             i = j
-    if first and width is not None:
+    return bytes(out), cur, not first
+
+
+def charstring(contours, width):
+    """a Type 2 charstring of the contours (path_ops), width the first operand or None"""
+    out, _, drew = path_ops(contours, (0, 0), [] if width is None else [width])
+    if not drew and width is not None:
         out += cs_num(width)
-    return bytes(out + b"\x0e")
+    return bytes(out + b"")
 
 
 def read_index(b, o):
@@ -774,15 +1084,28 @@ def write_charset(sids):
 SID_OPS = {0, 1, 2, 3, 4, 1200, 1221, 1222}   # top DICT operators whose operands are strings
 
 
-def rebuild_cff(cff, keep, extra):
-    """the CFF with glyphs 0..keep-1 as they are and then the (name, charstring) of extra; returns (bytes, width info)"""
+def gsubr_count(cff):
+    """how many global subroutines the CFF has"""
+    _, o = read_index(cff, cff[2])
+    _, o = read_index(cff, o)
+    _, o = read_index(cff, o)
+    return len(read_index(cff, o)[0])
+
+
+def rebuild_cff(cff, keep, extra, gsubrs_extra=()):
+    """the CFF with glyphs 0..keep-1 as they are and then the (name, charstring) of extra, and gsubrs_extra after its
+    global subroutines; returns (bytes, width info)"""
     hdr = cff[2]
     names, o = read_index(cff, hdr)
     tops, o = read_index(cff, o)
     strings, o = read_index(cff, o)
     gsubrs_at = o
-    _, o = read_index(cff, o)
+    gsubr_items, o = read_index(cff, o)
     gsubrs = cff[gsubrs_at:o]
+    if gsubrs_extra:
+        if bias(len(gsubr_items)) != bias(len(gsubr_items) + len(gsubrs_extra)):
+            raise Unfit("the subroutines added would change the font's subroutine numbers")
+        gsubrs = write_index(list(gsubr_items) + list(gsubrs_extra))
     if len(tops) != 1:
         raise Unfit(f"{len(tops)} fonts in the CFF")
     top = read_dict(tops[0])
@@ -997,8 +1320,8 @@ def all_glyphs(cmap):
     return gs
 
 
-def build(orig, family):
-    """the family's font, as long as orig, and where its patchable parts are"""
+def build(orig, family, keys=KEYS):
+    """the family's font, as long as orig, and where its patchable parts are (for the keyboard: those of keys drawn)"""
     dirs = tables(orig)
     t = {tag: orig[o:o + ln] for tag, _, o, ln in dirs}
     for tag in ("GSUB", "GPOS", "kern", "morx", "COLR", "SVG ", "CFF2"):
@@ -1027,18 +1350,23 @@ def build(orig, family):
 
     cff = t["CFF "]
     _, default_w, nominal_w = rebuild_cff(cff, keep, [])
-    extra, ext_metrics, ext_box = [], [], []
-    for pos in POSITIONS:
-        contours, adv = label(family, pos, advances)
-        box = bbox(contours)
-        cs = charstring(contours, None if adv == default_w else adv - nominal_w)
-        extra.append((f"{family[:2]}.{pos}", cs))
-        ext_metrics.append((adv, round(box[0])))
-        ext_box.append(box)
-    label_glyph = {pos: keep + i for i, pos in enumerate(POSITIONS)}
-    new_cff, _, _ = rebuild_cff(cff, keep, extra)
+    extra, ext_metrics, ext_box, gsubrs = [], [], [], []
+    if family == KEYBOARD:            # (each key's glyph; the Switch buttons as ReLink's default keys)
+        extra, ext_metrics, ext_box, gsubrs = key_glyphs(keys, advances, default_w, nominal_w, gsubr_count(cff))
+        label_glyph = {code: keep + i for i, (codes, _) in enumerate(keys) for code in codes}
+        slot_glyphs = {cp: label_glyph.get(KEY_DEFAULT[name], switch_glyph[name]) for name, cp, _ in SWITCH}
+    else:
+        for pos in POSITIONS:
+            contours, adv = label(family, pos, advances)
+            box = bbox(contours)
+            cs = charstring(contours, None if adv == default_w else adv - nominal_w)
+            extra.append((f"{family[:2]}.{pos}", cs))
+            ext_metrics.append((adv, round(box[0])))
+            ext_box.append(box)
+        label_glyph = {pos: keep + i for i, pos in enumerate(POSITIONS)}
+        slot_glyphs = {cp: label_glyph[DEFAULT[name]] for name, cp, _ in SWITCH}
+    new_cff, _, _ = rebuild_cff(cff, keep, extra, gsubrs)
 
-    slot_glyphs = {cp: label_glyph[DEFAULT[name]] for name, cp, _ in SWITCH}
     new_cmap, _, slots = rebuild_cmap(t["cmap"], slot_glyphs)
 
     all_metrics = metrics[:keep] + ext_metrics
@@ -1095,22 +1423,49 @@ def fnv1a64(b):
     return h
 
 
+def same_layout(a, b):
+    """two families' fonts have their patchable parts at the same places"""
+    return (a["slots"], a["cmap"], a["head"], a["switch"]) == (b["slots"], b["cmap"], b["head"], b["switch"])
+
+
+def build_keyboard(orig, layout):
+    """the keyboard's font with as many of KEYS as fit, most wanted first, and its info; raises Unfit when not even
+    ReLink's default keys fit, or when its layout differs from layout (another family's info)"""
+    need = max(i for i, (codes, _) in enumerate(KEYS) if set(codes) & set(KEY_DEFAULT.values())) + 1
+    lo, hi, best = need, len(KEYS), None
+    while lo <= hi:                   # (the most keys that fit: each key adds to the font)
+        n = (lo + hi) // 2
+        try:
+            best = (n,) + build(orig, KEYBOARD, KEYS[:n])
+            lo = n + 1
+        except Unfit as e:
+            if "more than the game's" not in str(e):
+                raise
+            hi = n - 1
+    if best is None:
+        raise Unfit(f"not even ReLink's {need} default keys fit in the game's {len(orig)} bytes")
+    n, font, info = best
+    if not same_layout(info, layout):
+        raise Unfit("its layout differs from the pads' fonts")
+    return font, info, n
+
+
 def write_sidecar(path, orig, infos, wrap, fonts):
     """prompts.txt"""
     first = infos[FAMILIES[0]]
-    for fam in FAMILIES[1:]:          # (the same font but its outlines: the same places in both files)
-        i = infos[fam]
-        if (i["slots"], i["cmap"], i["head"], i["switch"]) != (first["slots"], first["cmap"], first["head"],
-                                                                first["switch"]):
+    for fam in list(infos)[1:]:       # (the same font but its outlines: the same places in every file)
+        if not same_layout(infos[fam], first):
             raise Unfit("the families' fonts differ in layout")
     lines = [
         "# Button prompt fonts made by nx2/button_glyphs.py from the game's own Font2/Scalable/External font:",
-        "# xbox.otf and playstation.otf are that font, decoded, with ReLink's labels added. Numbers are decimal,",
-        "# code points hex. One record a line; the same offsets hold in both files.",
+        "# xbox.otf, playstation.otf and keyboard.otf (when made) are that font, decoded, with ReLink's labels added.",
+        "# Numbers are decimal, code points hex. One record a line; the same offsets hold in every file.",
         "# size <bytes>: each font's length, the original decoded font's.",
         "# original_sha256 <hex>: of the original decoded font.",
         "# slot <code point> <offset>: the file offset of that code point's glyph id (2 bytes, big-endian).",
         "# label <family> <position> <glyph id>: the glyph of that family's button at that pad position.",
+        "# key keyboard <key code> <glyph id>: the keyboard's glyph of that key (a Windows key code, a mouse button's",
+        "# too); a key without a record has none, and a Switch button bound to it keeps its own glyph.",
         "# switch <code point> <glyph id>: the game's own glyph for that Switch button, still in both fonts.",
         "# cmap <offset> <length> <checksum offset>: the cmap table, and where the table directory holds its checksum.",
         "# head <offset>: head.checkSumAdjustment, 0xB1B0AFBA minus the file's checksum (taken with it at zero).",
@@ -1123,11 +1478,13 @@ def write_sidecar(path, orig, infos, wrap, fonts):
     ]
     lines += [f"slot {cp:04X} {first['slots'][cp]}" for _, cp, _ in SWITCH]
     lines += [f"label {fam} {pos} {infos[fam]['labels'][pos]}" for fam in FAMILIES for pos in POSITIONS]
+    if KEYBOARD in infos:
+        lines += [f"key {KEYBOARD} {code} {g}" for code, g in sorted(infos[KEYBOARD]["labels"].items())]
     lines += [f"switch {cp:04X} {first['switch'][name]}" for name, cp, _ in SWITCH]
     lines += ["cmap %d %d %d" % first["cmap"], f"head {first['head']}"]
     lines += ["wrapper %s %s %d %s" % (wrap["magic"].hex(), wrap["key"].hex(), wrap["length"],
                                        wrap["after"].hex() if wrap["after"] else "-")]
-    lines += ["font %s %016x" % (fam, fnv1a64(fonts[fam])) for fam in FAMILIES]
+    lines += ["font %s %016x" % (fam, fnv1a64(fonts[fam])) for fam in infos]
     with open(path, "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -1367,23 +1724,39 @@ def make_keytex(romfs, dictionary, out):
     return path, target
 
 
-def make(romfs, out):
-    dictionary = pa.zs_dictionary(romfs)
-    wrapped = pa.read_zs(romfs, FONT, dictionary)
+def make_fonts(wrapped, out):
+    """the fonts and prompts.txt into out, from the game's External file (decompressed)"""
     orig = unwrap(wrapped)
     wrap = wrapper(wrapped)
     fonts, infos = {}, {}
     for fam in FAMILIES:
         fonts[fam], infos[fam] = build(orig, fam)
+    # (the keyboard's keys: without them the pads' fonts still work, and Keyboard prompts keep the game's own)
+    path = os.path.join(out, KEYBOARD + ".otf")
+    try:
+        fonts[KEYBOARD], infos[KEYBOARD], n = build_keyboard(orig, infos[FAMILIES[0]])
+        left = [name for _, name in KEYS[n:]]
+        keys_note = f"{n} of {len(KEYS)} keys" + (f" (not {', '.join(left)}: they show the Switch's)" if left else "")
+    except Unfit as e:
+        keys_note = None
+        print(f"button prompts: the keyboard's keys not made ({e}): Keyboard prompts stay the Switch's", file=sys.stderr)
     os.makedirs(out, exist_ok=True)
-    for fam in FAMILIES:
+    if KEYBOARD not in fonts and os.path.exists(path):
+        os.remove(path)
+    for fam in fonts:
         path = os.path.join(out, fam + ".otf")
         with open(path, "wb") as f:
             f.write(fonts[fam])
-        print(f"button prompts: {fam} labels, {len(fonts[fam])} bytes, in {path}", file=sys.stderr)
+        print(f"button prompts: {fam} labels{', ' + keys_note if fam == KEYBOARD else ''}, {len(fonts[fam])} bytes, in "
+              f"{path}", file=sys.stderr)
     path = os.path.join(out, "prompts.txt")
     write_sidecar(path, orig, infos, wrap, fonts)
     print(f"button prompts: the slots and labels in {path}", file=sys.stderr)
+
+
+def make(romfs, out):
+    dictionary = pa.zs_dictionary(romfs)
+    make_fonts(pa.read_zs(romfs, FONT, dictionary), out)
     # (the HUD cross's letters: without them the fonts still work, and the cross keeps the Switch's letters)
     path = os.path.join(out, "keytex.bin")
     try:
@@ -1419,7 +1792,7 @@ def main(argv=None):
     except Exception as e:   # (a font not the one known: the game shows its own prompts)
         print(f"button prompts: not made ({type(e).__name__ + ': ' if not isinstance(e, Unfit) else ''}{e})",
               file=sys.stderr)
-        for name in [fam + ".otf" for fam in FAMILIES] + ["prompts.txt", "keytex.bin"]:
+        for name in [fam + ".otf" for fam in FAMILIES + (KEYBOARD,)] + ["prompts.txt", "keytex.bin"]:
             if os.path.exists(os.path.join(a.out, name)):
                 os.remove(os.path.join(a.out, name))
         return 1

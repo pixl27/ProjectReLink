@@ -15,6 +15,8 @@ file; each of ReLink's eight masks decodes to something, differs from the others
 the game's letters' (the tolerances are in check_keytex); a BNTX missing or with textures of another shape leaves the
 fonts made, keytex.bin not, and says so in one line. A contact sheet of ReLink's eight masks (none of the game's) goes
 into --sheet as keytex_masks.png.
+
+The keyboard's font (keyboard.otf, key records) is checked by nx2/test_keyboard_prompts.py, on a stand-in font.
 """
 import argparse
 import contextlib
@@ -532,6 +534,8 @@ def main():
             side["switch"][int(w[1], 16)] = int(w[2])
         elif w[0] == "font":
             side["font"][w[1]] = int(w[2], 16)
+        elif w[0] == "key":           # (the keyboard's: nx2/test_keyboard_prompts.py checks them)
+            continue
         else:
             side[w[0]] = [int(v) if v.isdigit() else v for v in w[1:]]
     check(side["size"] == [len(orig)], "size is the original's length")
@@ -694,7 +698,8 @@ def main():
                 lines = [ln for ln in err.getvalue().splitlines() if "cross" in ln]
                 print(f"({why}: exit {rc}: {' / '.join(lines)}; files {left})")
                 check(rc == 0 and len(lines) == 1 and "not made" in lines[0] and
-                      left == ["playstation.otf", "prompts.txt", "xbox.otf"], f"{why}: fonts made, keytex.bin not, one line")
+                      [n for n in left if n != "keyboard.otf"] == ["playstation.otf", "prompts.txt", "xbox.otf"],
+                      f"{why}: fonts made, keytex.bin not, one line")
         finally:
             setattr(button_glyphs, attr, old)
     keytex_failing("no BNTX", "BNTX", "UI/Layout2Archive/Missing.bntx.zs")
