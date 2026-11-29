@@ -320,7 +320,8 @@ bool pagefile_grows() {
 }
 #endif
 // (relink, issue 210) The headroom learnt from the driver's refusals: what was left to commit when it refused device-local
-// memory it allows (vk_vma.cpp: under 90 % of its allowance used) plus 1 GB, at most 8 GB; 0 while none came. A 16 GB RX 9060
+// memory it allows (vk_vma.cpp: under 90 % of its allowance used; here: under 4 GB and a tenth of the limit left to commit,
+// twice within a minute) plus 1 GB, at most 8 GB; 0 while none came. A 16 GB RX 9060
 // XT on a 16 GB PC with a page file Windows grows: 7.4 GB of VRAM used of 15.4 allowed, 2.2-2.5 GB left to commit, so the
 // 512 MB headroom never squeezed, and the driver refused every new block: images in system memory ("shared"), then a crash.
 // Not learnt with RX_VK_COMMIT_FREE_MB set
@@ -337,6 +338,28 @@ void vram_refused_under_budget(uint64_t bytes, int pct) {
     pagefile_grows();
     const uint64_t most = ms.ullTotalPhys + (pagefile_max_mb << 20);
     if (pagefile_max_mb && most > ms.ullTotalPageFile) left += most - ms.ullTotalPageFile;
+    const uint64_t limit = std::max<uint64_t>(ms.ullTotalPageFile, most);
+    // (only where commit is short indeed: under 4 GB left and under a tenth of the commit limit (issue 210's PC: 2.2-2.5 GB of
+    // 40.7), at the second such refusal within a minute. An RX 6600 XT with 42.8 GB left had a lone 64 MB block refused early
+    // in the Market: another cause, and the first rule had it keep 8 GB of commit free for nothing)
+    const bool short_now = left < (4096ull << 20) && left < limit / 10;
+    static std::atomic<int> told_not{0};
+    if (!short_now) {
+        if (told_not++ < 4)
+            logf("vk: the driver refused %llu MB of VRAM with %d%% of what it allows used, %llu MB left to commit of %llu: not for want "
+                 "of commit, nothing changed", (unsigned long long)(bytes >> 20), pct, (unsigned long long)(left >> 20),
+                 (unsigned long long)(limit >> 20));
+        return;
+    }
+    static std::mutex mu;
+    static std::chrono::steady_clock::time_point last{};
+    {
+        std::lock_guard lk(mu);
+        const auto now = std::chrono::steady_clock::now();
+        const bool second = last != std::chrono::steady_clock::time_point{} && now - last <= std::chrono::seconds(60);
+        last = now;
+        if (!second) return;
+    }
     const uint64_t want = std::min<uint64_t>(left + (1024ull << 20), 8192ull << 20);
     uint64_t was = commit_learnt.load();
     while (want > was && !commit_learnt.compare_exchange_weak(was, want)) {}
