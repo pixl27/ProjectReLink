@@ -1,0 +1,3 @@
+| Date | Build | OS / desktop | GPU / driver | CPU / RAM | Settings | Where | Result |
+|---|---|---|---|---|---|---|---|
+| 2026-11-29 | Red Tunic 5.1.1 candidate 1e7fc6654, optimized Windows build | Windows 11, automated 720p input | Radeon Vega 1002:15e7, AMD Vulkan driver 0x800117 | Ryzen 5 5625U, 15,738 MB | Queue timing mode, RX_VK_BIND_SPAN=0, dense mirrors forced and capped at 96 MB, fixed warm shader seed, shader preparation off | Kokiri Forest as Child Link, 434 presented intervals | patte, bind-off1. Median 70.483 ms and p99 101.175 ms. The private trial retained its pipeline stamp and GPU identity. |
