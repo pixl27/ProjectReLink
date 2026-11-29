@@ -61,6 +61,7 @@ struct Options {
     // (relink) the menu's, the screenshot's and the fullscreen's keys, as indexes of vk_menu.cpp's kHotkeys (F1..F12, Insert, Pause,
     // Scroll Lock, None): Insert, F12 and F11 by default. F1 still opens the menu while no other of these keys is F1
     int key_menu = 12, key_shot = 11, key_full = 10;
+    int menu_chord = 1;   // (relink) Select and Start together open the menu too (saved as menu_select_start); Home always does
     int hdr_paper_white = 203;   // (relink) the nits of the game's interface and SDR white in HDR (relink_options.ini only:
                                  // hdr_paper_white, 80 to 500; HOS_HDR_PAPER_WHITE over it)
     int gpu_device = 0;   // graphics card index: 0 Auto, 1..N device 0..N-1 (gpu/vk/vk_main.cpp; RX_VK_DEVICE)
