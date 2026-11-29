@@ -1,0 +1,3 @@
+| Date | Build | OS / desktop | GPU / driver | CPU / RAM | Settings | Where | Result |
+|---|---|---|---|---|---|---|---|
+| 2026-11-29 | Red Tunic 5.1.1 candidate 1e7fc6654, optimized Windows build | Windows 11, automated 720p input | Radeon Vega 1002:15e7, AMD Vulkan driver 0x800117 | Ryzen 5 5625U, 15,738 MB | Queue timing mode, HOS_NATIVE_CLOTH=1, normal mirror policy, fixed warm shader seed, shader preparation off | Kokiri Forest as Child Link, 846 presented intervals | patte, cloth-on-retry. Median 35.974 ms and p99 85.333 ms. Native passes ran in the game, with lifted fallback logged for some early matrix and skin calls. Retained the private shader pipeline stamp and GPU identity. |
