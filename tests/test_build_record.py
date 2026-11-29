@@ -35,6 +35,8 @@ def main():
     assert "write_build_record(out, work, tag, fsr_wanted(a, out))" in src, "a build no longer writes its record"
     cs = (ROOT / "builder" / "HookshotBuilder" / "BuildRecord.cs").read_text(encoding="utf-8")
     assert ".hookshot_build.json" in cs and '"tools"' in cs and '"python"' in cs and '"work"' in cs, "the launcher reads other fields"
+    assert 'new[] { "versions", "builders" }' in cs, "rebuild must find both setup and ZIP-installed tools"
+    assert "Path.Combine(BuilderHome.Base, channel, version" in cs, "fallback must respect the portable Builder's home"
     print("build record: written by the build with its tools, work folder and switches, read by the launcher's Rebuild")
 
 

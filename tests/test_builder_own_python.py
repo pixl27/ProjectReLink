@@ -42,5 +42,20 @@ class WindowsBuilderTests(unittest.TestCase):
         self.assertEqual(RUNNER.count("ProcessPriorityClass.BelowNormal"), 1)
         self.assertIn('if (Environment.GetEnvironmentVariable("HOOKSHOT_LOW_PRIORITY") == "1")', start[max(0, below - 200):below])
 
+    def test_the_build_can_be_cancelled_during_process_start(self):
+        start = RUNNER[RUNNER.index("public void Start()"):RUNNER.index("public void Cancel()")]
+        spawn = start.index("Process.Start(")
+        publish = start.index("Volatile.Write(ref process, p)")
+        stop = start.index("if (cancelled) Stop(p)")
+        self.assertIn('Finished?.Invoke("cancelled")', start[:spawn])
+        self.assertLess(spawn, publish)
+        self.assertLess(publish, stop)
+        self.assertIn("Stop(Volatile.Read(ref process))", RUNNER)
+
+    def test_tool_output_is_decoded_as_utf8(self):
+        self.assertIn('si.Environment["PYTHONIOENCODING"] = "utf-8"', RUNNER)
+        self.assertIn("StandardOutputEncoding = Encoding.UTF8", RUNNER)
+        self.assertIn("StandardErrorEncoding = Encoding.UTF8", RUNNER)
+
 if __name__ == "__main__":
     unittest.main()

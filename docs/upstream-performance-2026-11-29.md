@@ -38,4 +38,8 @@ Discovery used the [Unbaked remake directory](https://unbaked.games/games/the-le
 
 ## How to qualify a port
 
+The first 5.1.1 experiment ports the exclusion-gap lookup behind `RX_VK_CAP_EXCL_GAP=1`. It keeps Red Tunic's lock and changes only the diagnostic query. The original path stays the default until a matched Vega comparison shows a gain.
+
+An initial Vega baseline in Kokiri Forest already waited for the exact writer's submission part in the reported readback windows. The sampled scene entry had a larger texture-upload and draw stall. Capture the same transition with a warm cache and map the remaining readback cost to a specific resource before narrowing a wait. [Baseline run](tested/2026-11-29-vega-readback-patte-baseline.md)
+
 Compare one candidate at a time against 5.1.0, with the same driver, save, camera route and populated cache. Start with Lost Woods for CPU cloth work, Kakariko for capture and Castle Town for submits, then repeat scene transitions for memory and device stability. Record median and p99 frame time, presentation intervals, relevant stall or submit counters, RAM and VRAM, and the cache stamp before and after. Keep any candidate with a shader ABI change in its own development cache. The [development guide](development.md) covers the shared job queue and testing against a base.
