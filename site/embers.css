@@ -24,6 +24,17 @@ body {
 .hardware-panel h3 { color: var(--ink); }
 .button.primary { background: #eeb372; color: #29141b; border-color: #f7ce95; }
 .download-section { background: radial-gradient(ellipse at 18% 100%, #652032, transparent 60%), #24131e; }
+.download-section { position: relative; isolation: isolate; }
+.download-section .fire-bed::before, .download-section .fire-bed::after { height: 70%; bottom: -10%; }
+.download-section .upgrade-copy { background-color: #20141ed9; }
+.upgrade-art {
+  width: min(100%, 27rem);
+  height: auto;
+  border: 1px solid #ad6747;
+  border-radius: 4px;
+  box-shadow: 0 14px 38px #130a10a8;
+}
+.download-section .upgrade-copy h2 { font-size: clamp(3rem, 6.5vw, 6rem); }
 .download-item, .download-more { color: var(--ink); border-color: var(--line); }
 .chapter-emblems { display: flex; justify-content: center; align-items: center; gap: clamp(45px, 12vw, 175px); margin-bottom: 42px; }
 .chapter-emblems img { filter: drop-shadow(0 0 24px #e25f3f66); }

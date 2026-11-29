@@ -4,7 +4,7 @@
 
 Red Tunic is an independent native PC project for **The Legend of Zelda: Ocarina of Time**. It builds from your own supported game copy, then lets you play with Vulkan graphics, familiar controls and settings for your machine.
 
-**[Get Red Tunic 5.0.6](https://github.com/spacefarergames/RedTunic/releases/tag/v5.0.6)** · **[Visit the project site](https://spacefarergames.github.io/RedTunic/)** · [Start here](#your-copy-your-pc-your-build) · [See the official game gallery](https://www.nintendo.com/en-gb/Games/Nintendo-Switch-2-games/The-Legend-of-Zelda-Ocarina-of-Time-3115664.html) · [Release notes](RELEASE_NOTES_5.0.6.md)
+**[Get Red Tunic 5.0.6](https://github.com/spacefarergames/RedTunic/releases/tag/v5.0.6)** · **[Visit the project site](https://spacefarergames.github.io/RedTunic/)** · [Start here](#start-with-your-own-game) · [See the official game gallery](https://www.nintendo.com/en-gb/Games/Nintendo-Switch-2-games/The-Legend-of-Zelda-Ocarina-of-Time-3115664.html) · [Release notes](RELEASE_NOTES_5.0.6.md)
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -47,9 +47,13 @@ The 5.0 series speeds up a CPU texture-decoding path, adds a 720p output choice 
 
 See the official **Ocarina of Time** screenshots and game details on [Nintendo’s gallery page](https://www.nintendo.com/en-gb/Games/Nintendo-Switch-2-games/The-Legend-of-Zelda-Ocarina-of-Time-3115664.html). Watch the [IGN gameplay overview](https://www.youtube.com/watch?v=lP8PEivKVbg) or [IGN remake preview](https://www.youtube.com/watch?v=aoqemZVeIzw). Those show the Nintendo release; they are not Red Tunic performance captures.
 
-![Put on the Red Tunic](assets/marketing/downloads.svg)
+## Get the Upgrade!
 
-## Choose your setup
+<a href="https://github.com/spacefarergames/RedTunic/releases/tag/v5.0.6"><img src="site/assets/get-the-upgrade.webp" width="580" alt="Link looks up at a red tunic suspended in golden light. Get Red Tunic 5.0.6."></a>
+
+Version 5.0.6 fixes a Windows Builder error with FSR 4 and pauses speculative texture and pipeline loading when memory headroom runs low. [Read the 5.0.6 release notes](RELEASE_NOTES_5.0.6.md).
+
+### Choose your setup
 
 | Your system | Get started |
 |---|---|
