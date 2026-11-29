@@ -137,6 +137,14 @@ VKAPI_ATTR VkResult VKAPI_CALL allocate_memory_kept(VkDevice device, const VkMem
         for (VkDeviceMemory m : go) free_block_now(device, m, nullptr, false);
         if (!go.empty()) r = vkAllocateMemory(device, ai, cb, out);
     }
+    // (relink, issue 210) Refused while the process uses well under what the driver allows: not VRAM but the system's commit
+    // (Windows backs VRAM allocations with commit). A 9060 XT 16 GB on a 16 GB PC: 7.4 GB used of 15.4 allowed, 2.2 GB left to
+    // commit, every new block refused, images put in system memory. The textures are told to leave more commit (vk_texture.cpp)
+    if ((r == VK_ERROR_OUT_OF_DEVICE_MEMORY || r == VK_ERROR_OUT_OF_HOST_MEMORY) && ai->memoryTypeIndex < dev.memory.memoryTypeCount &&
+        (dev.memory.memoryTypes[ai->memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+        const int pct = vram_used_pct.load(std::memory_order_relaxed);
+        if (pct > 0 && pct < 90) vram_refused_under_budget(ai->allocationSize, pct);
+    }
     if (r == VK_SUCCESS && plain) {
         std::lock_guard lk(kept_mu);
         keepable[*out] = {*out, ai->allocationSize, ai->memoryTypeIndex, flags, {}};
@@ -310,7 +318,14 @@ bool create_image_raw(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation
     sai.usage = VMA_MEMORY_USAGE_AUTO;
     if (vmaCreateImage(vma, &ci, &sai, &image, &allocation, nullptr) != VK_SUCCESS) return false;
     static std::atomic<int> told{0};
-    if (told++ < 4) logf("vk: VRAM full: a %ux%u image (format %d) in system memory", ci.extent.width, ci.extent.height, (int)ci.format);
+    const int pct = vram_used_pct.load(std::memory_order_relaxed);
+    if (told++ < 4) {
+        if (pct > 0 && pct < 90)   // (issue 210: the driver refused VRAM it allows, for want of commit)
+            logf("vk: VRAM refused with %d%% of what the driver allows used (the system's commit is short): a %ux%u image (format %d) "
+                 "in system memory", pct, ci.extent.width, ci.extent.height, (int)ci.format);
+        else
+            logf("vk: VRAM full: a %ux%u image (format %d) in system memory", ci.extent.width, ci.extent.height, (int)ci.format);
+    }
     return true;
 }
 // (relink) The image pool's defragmentation. Its 128 MB blocks kept ~1.2-1.9 GB free between long-lived images scattered by
