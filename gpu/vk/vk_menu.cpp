@@ -6484,6 +6484,14 @@ void startup_screen(const StartupView* view) {
 }
 
 static bool first_start = false;   // (menu_init: no options file yet. menu_first_start_for_gpu picks the preset for the card)
+void menu_render_size(float scale, uint32_t& width, uint32_t& height) {
+    game_size(scale, width, height);
+}
+void menu_output_size(uint32_t& width, uint32_t& height) {
+    const Out size = shown_output();
+    width = size.w;
+    height = size.h;
+}
 void menu_init() {
     static bool done;
     if (done) return;
