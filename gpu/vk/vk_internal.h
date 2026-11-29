@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <mutex>
+#include <source_location>
 #include <string>
 #include <vector>
 #include <cstdlib>
@@ -172,15 +173,21 @@ extern thread_local bool replay_saw_exposure;
 extern std::atomic<int64_t> par_lock_wait_ns, par_locks;   // (contention: the time threads waited for it)
 std::recursive_mutex& par_mutex();
 int64_t par_now_ns();
+bool par_lock_profile_on();
+void par_lock_profile_note(const char* file, uint32_t line, int64_t wait_ns);
+void par_lock_profile_report();
 struct ParLock {
     bool on;
-    explicit ParLock(bool want = true) : on(want && par_active.load(std::memory_order_relaxed)) {
+    explicit ParLock(bool want = true, std::source_location at = std::source_location::current())
+        : on(want && par_active.load(std::memory_order_relaxed)) {
         if (!on) return;
         par_locks.fetch_add(1, std::memory_order_relaxed);
         if (par_mutex().try_lock()) return;
         const int64_t t0 = par_now_ns();
         par_mutex().lock();
-        par_lock_wait_ns.fetch_add(par_now_ns() - t0, std::memory_order_relaxed);
+        const int64_t waited = par_now_ns() - t0;
+        par_lock_wait_ns.fetch_add(waited, std::memory_order_relaxed);
+        if (par_lock_profile_on()) par_lock_profile_note(at.file_name(), at.line(), waited);
     }
     ~ParLock() {
         if (on) par_mutex().unlock();
@@ -208,10 +215,9 @@ bool memory_is_meter(uint64_t guest);
 ///   RX_VK_METER_HOLD  the game's read of those sums given the last result again when no new one has landed
 ///   RX_VK_LATE_SEQ    a capture's late pages wait for the submit that holds their write-back, not the submission's last
 ///   RX_VK_CAPTURE_WAIT_WHO (2 with it)  the presenting thread's captures do not wait
-/// On by default on every card (the maintainer's choice of 19/11; measured and watched on NVIDIA only: on AMD and Intel
-/// cards nobody has looked at it yet). RX_VK_FAST_SYNC=0 turns it off.
+/// Off by default. RX_VK_FAST_SYNC=1 opts in to all four parts; each part's own variable still overrides that default.
 inline bool fast_sync_all() {
-    static const bool all = getenv("RX_VK_FAST_SYNC") ? atoi(getenv("RX_VK_FAST_SYNC")) != 0 : true;
+    static const bool all = getenv("RX_VK_FAST_SYNC") ? atoi(getenv("RX_VK_FAST_SYNC")) != 0 : false;
     return all;
 }
 inline bool fast_sync_part(const char* name) {
@@ -254,7 +260,7 @@ uint64_t gpu_pool_start(uint64_t gpu); // (EvilOOT) and where it begins
 bool create_buffer_cached(uint64_t size, VkBufferUsageFlags usage, VkBuffer& buffer, VmaAllocation& allocation,
                           void** mapped, bool dedicated = false);   // (vk_vma.cpp: cached host memory, mapped)
 void flush_mapped(VmaAllocation allocation, uint64_t size);
-void invalidate_mapped(VmaAllocation allocation, uint64_t size);   // (the CPU is to read what the GPU wrote: a no-op in coherent memory)
+void invalidate_mapped(VmaAllocation allocation, uint64_t size, uint64_t offset = 0);   // (the CPU is to read what the GPU wrote: a no-op in coherent memory)
 void memory_stamp_gpu(uint64_t guest, uint64_t size);   // (a GPU write: memory_stamp, and the pages noted)
 void memory_protect_gpu(uint64_t guest, uint64_t size);  // (RX_VK_PROTECT_BARE=1: pages a shader writes through a table pointer)
 /// (vk_replay.cpp) guest memory as the stream's place sees it: as submitted, the stream's uniform updates before it over it

@@ -42,14 +42,14 @@ const char* fsr_version();
 bool fsr4_available();
 /// An FSR 3.1 the runtime can make beside its default (the FSR version row's other choice)
 bool fsr31_available();
+/// FFX's optional RCAS strength, from RX_VK_FSR_SHARPNESS and clamped to [0, 1]
+float fsr_rcas_sharpness();
 
 /// An upscaler for these sizes (FFX's context). Its creation flags: FSR_DEPTH_INFINITE (the projection has no far plane),
 /// FSR_DYNAMIC (the render size changes from frame to frame: the Render resolution row's Auto), FSR_V31 (FSR 3.1 over the
-/// runtime's default: the FSR version row), FSR_PERCEPTUAL (the colour given is gamma-encoded: FSR 4 is told at its
-/// creation, FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE; 3.1 only by the dispatch's flag, as before)
+/// runtime's default: the FSR version row), FSR_HDR (linear HDR colour from the HDR scene)
 struct FsrContext;
-enum { FSR_DEPTH_INFINITE = 1, FSR_DYNAMIC = 2, FSR_V31 = 4, FSR_PERCEPTUAL = 8,
-       FSR_HDR = 16 };   // (relink, 0.7.9.3: linear HDR colour, RX_VK_UPSCALE_INPUT=hdr)
+enum { FSR_DEPTH_INFINITE = 1, FSR_DYNAMIC = 2, FSR_V31 = 4, FSR_HDR = 16 };
 /// nullptr when it was not made (why in the log). Its creation records nothing: no command buffer is needed. An FSR 4 that
 /// cannot be made at these sizes falls back to FSR 3.1 (said in the log)
 FsrContext* fsr_create(uint32_t max_render_w, uint32_t max_render_h, uint32_t out_w, uint32_t out_h, unsigned flags);
@@ -80,7 +80,6 @@ struct FsrFrame {
     float frame_ms = 16.7f;
     float near_z = 0, far_z = 0, fov_y = 0;   // (the camera's planes, in its units, and its vertical field of view in radians)
     float meters = 1.0f;        // (a view-space unit in metres)
-    bool perceptual = false;    // (the colour is gamma-encoded, not linear: FFX's sRGB input flag)
 };
 /// Records the upscale into cmd: 0 when done, else FFX's return code (FfxApiReturnCodes)
 uint32_t fsr_dispatch(FsrContext* c, VkCommandBuffer cmd, const FsrFrame& f);

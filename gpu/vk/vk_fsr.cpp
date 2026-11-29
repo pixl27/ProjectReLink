@@ -14,8 +14,10 @@
 // checking), its messages in our log. RX_VK_FSR_LEGACY=1: the SDK 1.x DLL even where the loader is there (a comparison).
 #include "vk_fsr.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,6 +57,17 @@ FsrWhy fsr_why() { return (FsrWhy)g_why.load(std::memory_order_acquire); }
 const char* fsr_version() { return g_version.c_str(); }
 bool fsr4_available() { return fsr_why() == FSR_OK && g_fsr4.load(std::memory_order_relaxed); }
 bool fsr31_available() { return fsr_why() == FSR_OK && g_v31_ok.load(std::memory_order_relaxed); }
+
+float fsr_rcas_sharpness() {
+    static const float value = [] {
+        const char* e = getenv("RX_VK_FSR_SHARPNESS");
+        if (!e || !*e) return 0.0f;
+        char* end = nullptr;
+        const float v = strtof(e, &end);
+        return end != e && std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
+    }();
+    return value;
+}
 
 void fsr_device_extensions(std::vector<const char*>& want, const std::vector<VkExtensionProperties>& all) {
 #if defined(_WIN32) || defined(__linux__)
@@ -294,16 +307,13 @@ FsrContext* make(uint32_t mrw, uint32_t mrh, uint32_t ow, uint32_t oh, unsigned 
         c->version.versionId = g_v31_id;
         backend->pNext = &c->version.header;
     }
-    // (the colour vk_dlss.cpp gives is the game's tonemapped LDR colour: no HDR, no auto-exposure (FFX then takes an
-    // exposure of 1). Its depth is not reversed (0 near, 1 far: dlss_prep.comp writes the depth buffer as it is). Its motion
-    // vectors are at the render size and without the jitter (dlss_prep.comp takes it off): neither flag. FSR 4 is told at its
-    // creation when that colour is gamma-encoded (AMD's guide for FSR 4: FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE, with the
-    // dispatch's sRGB flag); FSR 3.1 keeps what it was given before, the dispatch's flag alone)
+    // (the colour vk_dlss.cpp gives is linear: its tonemapped LDR input is squared in dlss_prep.comp, and its HDR input is
+    // already linear. There is no auto-exposure (FFX then takes an exposure of 1). Its depth is not reversed (0 near, 1 far:
+    // dlss_prep.comp writes the depth buffer as it is). Its motion vectors are at the render size and without the jitter:
+    // neither flag)
     static const bool debug = env_on("RX_VK_FSR_DEBUG");
-    const bool fsr4 = !v31 && g_fsr4.load(std::memory_order_relaxed);
     c->desc.flags = (flags & FSR_DEPTH_INFINITE ? FFX_UPSCALE_ENABLE_DEPTH_INFINITE : 0u) |
                     (flags & FSR_DYNAMIC ? FFX_UPSCALE_ENABLE_DYNAMIC_RESOLUTION : 0u) |
-                    (fsr4 && (flags & FSR_PERCEPTUAL) && !(flags & FSR_HDR) ? FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE : 0u) |
                     (flags & FSR_HDR ? FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE : 0u) |
                     (debug ? FFX_UPSCALE_ENABLE_DEBUG_CHECKING : 0u);
     c->desc.maxRenderSize = {mrw, mrh};
@@ -401,14 +411,19 @@ uint32_t fsr_dispatch(FsrContext* c, VkCommandBuffer cmd, const FsrFrame& f) {
     d.motionVectorScale = {f.motion_scale[0], f.motion_scale[1]};
     d.renderSize = {f.render_w, f.render_h};
     d.upscaleSize = {f.out_w, f.out_h};
-    d.enableSharpening = false;   // (the game's own Sharpness row sharpens the finished picture)
-    d.sharpness = 0.0f;
+    // (normally the game's Sharpness row acts on the finished picture, including the HUD. An explicit FSR value uses RCAS
+    // on the 3D before the HUD instead)
+    d.sharpness = fsr_rcas_sharpness();
+    d.enableSharpening = d.sharpness > 0.0f;
+    static std::atomic<bool> told_sharpness{false};
+    if (d.enableSharpening && !told_sharpness.exchange(true))
+        logf("vk: AMD FSR: RCAS sharpens the 3D before the HUD at %.0f%% (RX_VK_FSR_SHARPNESS)", d.sharpness * 100.0f);
     d.frameTimeDelta = f.frame_ms;
     d.preExposure = 1.0f;
     d.reset = f.reset;
     d.cameraNear = f.near_z, d.cameraFar = f.far_z, d.cameraFovAngleVertical = f.fov_y;
     d.viewSpaceToMetersFactor = f.meters;
-    d.flags = f.perceptual ? FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB : 0u;
+    d.flags = 0;
     return api.dispatch(&c->ctx, &d.header);
 }
 

@@ -535,8 +535,8 @@ bool create_buffer_cached(uint64_t size, VkBufferUsageFlags usage, VkBuffer& buf
 void flush_mapped(VmaAllocation allocation, uint64_t size) {
     if (size) vmaFlushAllocation(vma, allocation, 0, size);
 }
-void invalidate_mapped(VmaAllocation allocation, uint64_t size) {
-    if (size) vmaInvalidateAllocation(vma, allocation, 0, size);
+void invalidate_mapped(VmaAllocation allocation, uint64_t size, uint64_t offset) {
+    if (size) vmaInvalidateAllocation(vma, allocation, offset, size);
 }
 void destroy_buffer(VkBuffer buffer, VmaAllocation allocation) {
     vmaDestroyBuffer(vma, buffer, allocation);

@@ -561,6 +561,15 @@ class OwnPatches(unittest.TestCase):
     def code(self, text):
         write(os.path.join(self.gen, "code_000.c"), '#include "a64.h"\n' + text)
 
+    def test_scene_format_switch_is_idempotent(self):
+        import oot_patches
+        source = ('#include "a64.h"\n' + oot_patches.SCENE_FORMAT_HEAD + oot_patches.SCENE_FORMAT_OLD +
+                 oot_patches.SCENE_FORMAT_PICK + "\n}\n")
+        patched = oot_patches.patch_scene_format(source)
+        self.assertIn(oot_patches.SCENE_FORMAT_NEW, patched)
+        self.assertEqual(patched.count(oot_patches.SCENE_FORMAT_DECL), 1)
+        self.assertEqual(oot_patches.patch_scene_format(patched), patched)
+
     def test_output_size_stops_with_the_mods_name(self):
         import oot_patches
         self.code("void f_810a7b70(Ctx *__restrict A64_NOESC c) {\n}\n")

@@ -22,6 +22,8 @@
 #include "vk_framegen.h"
 #include "vk_dlss.h"   // (relink: upscaler_sharpens)
 #include "vk_menu.h"
+#include "upscaler_rows.h"
+#include "vk_fsr.h"
 #include "vk_texture.h"
 #include "vk_wheel.h"   // (relink: the item wheel's picture, laid over its backdrop)
 #include <sirit/sirit.h>   // (relink: the item wheel's passes, built at run time)
@@ -95,6 +97,11 @@ struct ScaleState {
 
 int64_t now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+bool fsr_rcas_active() {
+    const int mode = dlss_mode();
+    return fsr_rcas_sharpness() > 0.0f && (mode == upscaler_rows::FSR || mode == upscaler_rows::FSR_AA);
 }
 
 int multiplier() { return std::clamp(opts.framegen, 1, kMaxMult); }   // (the Insert menu; 1: the game's frames alone)
@@ -606,7 +613,8 @@ bool framegen_on() {
 
 VkImage framegen_scale(VkCommandBuffer cmd, VkImageView src, VkImage image, uint32_t sw, uint32_t sh, const int crop[4], uint32_t dw, uint32_t dh,
                        bool force) {
-    const int sharpness = upscaler_sharpens() ? 0 : opts.sharpness;   // (relink: done on the 3D, under the HUD: vk_dlss.cpp)
+    const bool rcas = fsr_rcas_active();
+    const int sharpness = (upscaler_sharpens() || rcas) ? 0 : opts.sharpness;
     if (!opts.upscale && !sharpness && !force) return VK_NULL_HANDLE;
     if (!src || !image || !sw || !sh || !dw || !dh) return VK_NULL_HANDLE;
     if (crop && crop[2] > 0 && crop[3] > 0 &&
@@ -659,8 +667,8 @@ VkImage framegen_scale(VkCommandBuffer cmd, VkImageView src, VkImage image, uint
     static bool reported = false;
     if (report && !reported) {
         reported = true;
-        logf("vk: upscale dispatched: mode %d, sharpness %d, source %ux%u, crop request %d,%d %dx%d, destination %ux%u",
-             opts.upscale, sharpness, sw, sh, crop ? crop[0] : 0, crop ? crop[1] : 0,
+        logf("vk: upscale dispatched: mode %d, sharpness %d%s, source %ux%u, crop request %d,%d %dx%d, destination %ux%u",
+             opts.upscale, sharpness, rcas ? " (FSR RCAS owns the 3D)" : "", sw, sh, crop ? crop[0] : 0, crop ? crop[1] : 0,
              crop ? crop[2] : (int)sw, crop ? crop[3] : (int)sh, dw, dh);
     }
     return scale.scaled.image;

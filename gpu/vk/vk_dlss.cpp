@@ -41,10 +41,9 @@
 // NVIDIA's NGX SDK is not part of ReLink (NVIDIA's license): a local build fetches it (scripts/ngx_sdk.py) and builds with
 // RELINK_NGX_SDK, which compiles this file with RELINK_NGX. Without it the NGX parts (under RELINK_NGX) are left out and
 // DLSS and DLAA are not offered; FSR still is.
-// AMD FSR (RX_VK_DLSS=3, or 4 for its native anti-aliasing, the 3D at full size as with DLAA): the same inputs, given to FFX's
-// upscaler with the camera's planes and field of view read from its projection. RX_VK_FSR_SRGB=0: its colour said to be
-// linear (by default FFX is told it is gamma-encoded, as it is). RX_VK_FSR_JITTER=flip: the jitter given with the other sign
-// (a test of the sign).
+// AMD FSR (RX_VK_DLSS=3, or 4 for its native anti-aliasing, the 3D at full size as with DLAA): linear colour, and the same
+// depth and motion, given to FFX's upscaler with the camera's planes and field of view read from its projection.
+// RX_VK_FSR_JITTER=flip: the jitter given with the other sign (a test of the sign).
 // NGX's core is the driver's (Windows: _nvngx.dll, which NVIDIA's loader finds in the driver's own folder; Linux:
 // libnvidia-ngx.so). It is never put beside the game: a copy there would be loaded in place of the driver's.
 #include "vk_dlss.h"
@@ -87,6 +86,7 @@
 #include "shaders/dlss_hudless_comp_spv.h"
 #include "shaders/dlss_post_comp_spv.h"
 #include "shaders/dlss_out_comp_spv.h"
+#include "shaders/dlss_out16_comp_spv.h"
 #include "shaders/dlss_prep_comp_spv.h"
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
@@ -207,9 +207,9 @@ struct State {
     std::chrono::steady_clock::time_point fsr_last{};   // (its last dispatch: the frame time it is given)
     int drawn_mode = 0;   // (the Upscaler that last drew: one changed in the menu lets the other's go)
     Image color, depth, motion, output;
-    VkDescriptorSetLayout prep_set = VK_NULL_HANDLE, out_set = VK_NULL_HANDLE;
-    VkPipelineLayout prep_layout = VK_NULL_HANDLE, out_layout = VK_NULL_HANDLE;
-    VkPipeline prep = VK_NULL_HANDLE, out = VK_NULL_HANDLE;
+    VkDescriptorSetLayout prep_set = VK_NULL_HANDLE, out_set = VK_NULL_HANDLE, out16_set = VK_NULL_HANDLE;
+    VkPipelineLayout prep_layout = VK_NULL_HANDLE, out_layout = VK_NULL_HANDLE, out16_layout = VK_NULL_HANDLE;
+    VkPipeline prep = VK_NULL_HANDLE, out = VK_NULL_HANDLE, out16 = VK_NULL_HANDLE;
     VkSampler point = VK_NULL_HANDLE, linear = VK_NULL_HANDLE;
     // (relink, 0.7.9.3) the see-through mask (dlss_mask.comp): the solid picture, the mask, the GPU's flags; its pipeline
     Image opaque, mask, mask_flags, mask_dummy;
@@ -669,13 +669,17 @@ bool make_pipeline(const uint32_t* code, size_t size, const VkDescriptorType* ty
 /// The two passes' pipelines and the samplers, once (dlss_upscale stops trying when this fails)
 bool make_pipelines() {
     State& s = st();
-    if (s.prep && s.out && s.point && s.linear) return true;
+    if (s.prep && s.out && s.out16 && s.point && s.linear) return true;
     if (!dev.push_descriptor || !vkCmdPushDescriptorSetKHR) return false;
     const VkDescriptorType S = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, I = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     const VkDescriptorType prep_types[5] = {S, S, I, I, I}, out_types[2] = {S, I};
     if (!s.prep && !make_pipeline(DLSS_PREP_COMP_SPV, sizeof DLSS_PREP_COMP_SPV, prep_types, 5, 84, s.prep_set, s.prep_layout, s.prep))
         return false;
     if (!s.out && !make_pipeline(DLSS_OUT_COMP_SPV, sizeof DLSS_OUT_COMP_SPV, out_types, 2, 20, s.out_set, s.out_layout, s.out))
+        return false;
+    // (relink, Part B) dlss_out.comp's RGBA16F twin, for the PsychoV35 picture: made beside it, chosen by the picture's format
+    if (!s.out16 &&
+        !make_pipeline(DLSS_OUT16_COMP_SPV, sizeof DLSS_OUT16_COMP_SPV, out_types, 2, 20, s.out16_set, s.out16_layout, s.out16))
         return false;
     VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     si.magFilter = si.minFilter = VK_FILTER_NEAREST;
@@ -908,7 +912,11 @@ void post_pass(VkCommandBuffer cmd, State& s, int mode, VkImageView scene, VkIma
 }  // namespace
 
 void dlss_note_post_draw(VkCommandBuffer cmd, uint64_t key, Texture* color0, uint32_t w, uint32_t h, const NvnState& ns) {
-    if ((key != composite_key() && key != bloom_key()) || !color0 || color0->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32) return;
+    if ((key != composite_key() && key != bloom_key()) || !color0) return;
+    // (relink, Part B) the composite and bloom are RGBA16F while PsychoV35 is on, B10G11R11 otherwise (hos_scene_rgba16f)
+    const bool fmt_ok = color0->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
+                        (scene_tonemap_on() && color0->format == VK_FORMAT_R16G16B16A16_SFLOAT);
+    if (!fmt_ok) return;
     State& s = st();
     const uint64_t now = texture_frame_no();
     if (key == bloom_key()) {
@@ -1451,12 +1459,9 @@ bool make_fsr(uint32_t rw, uint32_t rh, uint32_t dw, uint32_t dh, const Camera& 
     State& s = st();
     const bool dynamic = opts.resolution == 0 && dw != rw;
     // (relink: the FSR version row, opts.fsr_version 1: FSR 3.1 over the runtime's default (FSR 4 where it gives it). A change
-    // of row is a change of flags: a new upscaler. The colour given is gamma-encoded unless RX_VK_FSR_SRGB=0: FSR 4 is told at
-    // its creation)
-    static const bool perceptual = env_switch("RX_VK_FSR_SRGB") != 0;
+    // of row is a change of flags: a new upscaler. LDR input is made linear by dlss_prep.comp; HDR input is already linear.)
     const unsigned flags = (cam.infinite ? FSR_DEPTH_INFINITE : 0u) | (dynamic ? FSR_DYNAMIC : 0u) |
-                           (opts.fsr_version == 1 && fsr31_available() ? FSR_V31 : 0u) |
-                           (perceptual && !hdr ? FSR_PERCEPTUAL : 0u) | (hdr ? FSR_HDR : 0u);
+                           (opts.fsr_version == 1 && fsr31_available() ? FSR_V31 : 0u) | (hdr ? FSR_HDR : 0u);
     if (s.fsr && s.fsr_ow == dw && s.fsr_oh == dh && s.fsr_flags == flags && rw <= s.fsr_rw && rh <= s.fsr_rh) {
         s.fsr_iw = std::max(s.fsr_iw, rw), s.fsr_ih = std::max(s.fsr_ih, rh);
         return true;
@@ -1594,7 +1599,11 @@ void dlss_probe() {
 void dlss_note_scene_draw(const Texture* color0, uint32_t width, uint32_t height, Texture* depth, uint64_t camera,
                           uint64_t camera_size) {
     if (!color0 || !depth || !camera || camera_size < 0x230 || width < 640 || height < 360) return;
-    if (color0->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 || !dlss_wanted() || is_plain(dlss_mode())) return;
+    // (relink, Part B) the linear scene buffer is B10G11R11, but RGBA16F while the PsychoV35 tone mapper is on
+    // (hos_scene_rgba16f, host/nn_vi.c): the scene's camera and depth are taken from it either way
+    const bool scene_fmt = color0->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
+                           (scene_tonemap_on() && color0->format == VK_FORMAT_R16G16B16A16_SFLOAT);
+    if (!scene_fmt || !dlss_wanted() || is_plain(dlss_mode())) return;
     State& s = st();
     std::lock_guard lk(s.mu);
     const uint64_t now = texture_frame_no();
@@ -1616,13 +1625,10 @@ void dlss_note_scene_draw(const Texture* color0, uint32_t width, uint32_t height
     // b = -2 f n / (f - n), so n = b / (a - 1) and f = b / (a + 1), none when a is -1. The depth buffer then holds
     // (z / w + 1) / 2, which is what a 0-to-1 projection with the same planes writes: the depth FSR expects. Row 1's second
     // value is the cotangent of half the vertical field of view. Values that do not make a camera keep the last ones
-    const float p11 = c[0x84 / 4], a = c[0x98 / 4], bb = c[0x9c / 4];
-    const float n_z = bb / (a - 1.0f);
-    const bool infinite = std::fabs(a + 1.0f) < 1e-6f;
-    const float f_z = infinite ? 0.0f : bb / (a + 1.0f);
-    if (p11 > 0.0f && std::isfinite(n_z) && n_z > 0.0f && (infinite || (std::isfinite(f_z) && f_z > n_z))) {
-        k.near_z = n_z, k.far_z = infinite ? 1e30f : f_z, k.infinite = infinite;
-        k.fov_y = 2.0f * std::atan(1.0f / p11);
+    dlss_math::CameraProjection projection;
+    if (dlss_math::camera_projection(c[0x84 / 4], c[0x98 / 4], c[0x9c / 4], projection)) {
+        k.near_z = projection.near_z, k.far_z = projection.far_z, k.infinite = projection.infinite;
+        k.fov_y = projection.fov_y;
     }
     k.width = width, k.height = height, k.depth = depth, k.depth_gen = texture_destroy_generation(), k.frame = now;
     k.valid = true;
@@ -1897,7 +1903,7 @@ void fg_capture(VkCommandBuffer cmd, State& s, const Camera& cam, const float* b
 // (relink, 0.7.9.3: the Sharpness row on the 3D alone, before the HUD is drawn over it. The window's pass leaves its own
 // sharpening out meanwhile, upscaler_sharpens. RX_VK_UPSCALER_SHARPEN=0: as before, after the HUD)
 void out_pass(VkCommandBuffer cmd, State& s, VkImageView src, bool same_size, VkImageView out_view, uint32_t ow, uint32_t oh,
-              bool linear = false) {
+              bool linear = false, bool out16 = false) {
     // (relink, 0.7.9.3: DLSS's, DLAA's and FSR's own Sharpness value, 40 % by default; None's is the game's own row's)
     const int row = is_plain(dlss_mode()) ? opts.sharpness : opts.up_sharpness;
     const float amount = upscaler_sharpen_on() ? std::clamp(row, 0, 100) / 100.0f : 0.0f;
@@ -1913,9 +1919,12 @@ void out_pass(VkCommandBuffer cmd, State& s, VkImageView src, bool same_size, Vk
     w[0].pImageInfo = &info[0];
     w[1].dstBinding = 1, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     w[1].pImageInfo = &info[1];
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.out);
-    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.out_layout, 0, 2, w);
-    vkCmdPushConstants(cmd, s.out_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof opc, &opc);
+    // (relink, Part B) the PsychoV35 picture is RGBA16F: the out shader's storage format must match it (dlss_out16.comp)
+    VkPipeline pipe = out16 ? s.out16 : s.out;
+    VkPipelineLayout layout = out16 ? s.out16_layout : s.out_layout;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 2, w);
+    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof opc, &opc);
     vkCmdDispatch(cmd, (ow + 7) / 8, (oh + 7) / 8, 1);
 }
 }  // namespace
@@ -1929,10 +1938,15 @@ bool dlss_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, Vk
     std::lock_guard lk(s.mu);
     if (!known) {   // (another network of the upscale's shape: only the scene into the picture, the rest untouched and unsaid)
         const Camera& c = s.cam;
+        if (!in || !out) return false;
         // (the gameplay networks' own formats: they sample the scene's B10G11R11 colour and write the B10G11R11 picture.
-        // Other cooperative-matrix networks of the same shape (one RGBA8 into A2B10G10R10, RGB9E5 into B10G11R11) are not it)
-        if (!in || !out || in->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 || out->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
-            (out->width >> out_level) <= in->width)
+        // Other cooperative-matrix networks of the same shape (one RGBA8 into A2B10G10R10, RGB9E5 into B10G11R11) are not it.
+        // Under PsychoV35 both the scene input and the picture output are RGBA16F (hos_scene_rgba16f))
+        const bool scene_in = in->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
+                              (scene_tonemap_on() && in->format == VK_FORMAT_R16G16B16A16_SFLOAT);
+        const bool picture_out = out->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
+                                 (scene_tonemap_on() && out->format == VK_FORMAT_R16G16B16A16_SFLOAT);
+        if (!scene_in || !picture_out || (out->width >> out_level) <= in->width)
             return false;
         // (one in the gameplay networks' formats whose input is not this frame's scene: counted for the status line)
         if (!c.valid || texture_frame_no() - c.frame > 1 || in->width != c.width || in->height != c.height)
@@ -1951,14 +1965,16 @@ bool dlss_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, Vk
         if (!known || !in || !in_view || !out || !out_view) return false;
         const uint32_t rw = in->width, rh = in->height;
         const uint32_t ow = std::max(1u, out->width >> out_level), oh = std::max(1u, out->height >> out_level);
-        if (out->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 || ow < rw || oh < rh || ow > rw * 3 || oh > rh * 3)
+        const bool out16 = out->format == VK_FORMAT_R16G16B16A16_SFLOAT;
+        if ((out->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !(scene_tonemap_on() && out16)) || ow < rw || oh < rh ||
+            ow > rw * 3 || oh > rh * 3)
             return fail("unexpected output");
         if (!make_pipelines()) return fail("its shader was not made");
         struct Disturbed {
             ~Disturbed() { descriptors_disturbed(); }
         } disturbed;
         full_barrier(cmd);   // (the scene's colour, written before)
-        out_pass(cmd, s, in_view, rw == ow && rh == oh, out_view, ow, oh);
+        out_pass(cmd, s, in_view, rw == ow && rh == oh, out_view, ow, oh, false, out16);
         // (s.asked is left alone: a backend still held from the row's last choice is let go by dlss_idle)
         s.last_frame = texture_frame_no();
         s.lod_bias = 0.0f;
@@ -1993,7 +2009,10 @@ bool dlss_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, Vk
     if (cam.depth->width != rw || cam.depth->height != rh || !(cam.depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||
         cam.depth->samples != VK_SAMPLE_COUNT_1_BIT || !(cam.depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
         return fail("unexpected scene depth");
-    if (out->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 || ow < rw || oh < rh || ow > rw * 3 || oh > rh * 3)
+    // (relink, Part B) the picture output is RGBA16F while PsychoV35 is on (hos_scene_rgba16f), B10G11R11 otherwise
+    const bool out16 = out->format == VK_FORMAT_R16G16B16A16_SFLOAT;
+    if ((out->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !(scene_tonemap_on() && out16)) || ow < rw || oh < rh ||
+        ow > rw * 3 || oh > rh * 3)
         return fail("unexpected output");
     if (!fsr && !ngx_init()) {
         s.failed = true;
@@ -2069,13 +2088,9 @@ bool dlss_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, Vk
         reset = true, motion = false;
     }
     pc.jitter[0] = cam.jitter[0], pc.jitter[1] = cam.jitter[1];
-    // (relink, 0.7.9.3) FSR 3.1 given linear colour: its provider ignores the dispatch's sRGB flag (AMD's FSR 3.1 source reads
-    // no such flag), so the square root of the colour was accumulated and weighed as if it were linear. dlss_prep.comp squares
-    // it (bit 3) and dlss_out.comp takes FSR's linear picture back. FSR 4 is told the colour is gamma-encoded at its creation:
-    // it keeps it. RX_VK_FSR_LINEAR=0 / 1 over the default
-    static const int fsr_linear_env = env_switch("RX_VK_FSR_LINEAR");
-    const bool fsr4_used = fsr && !(s.fsr_flags & FSR_V31) && fsr4_available();
-    const bool fsr_linear = fsr && !fsr4_used && fsr_linear_env > 0 && !hdr_path;
+    // (relink, 0.7.9.3) FSR takes linear colour. The network's perceptual LDR input is squared in dlss_prep.comp; the HDR
+    // scene is already linear. The output pass keeps FSR's linear result while sharpening in the perceptual domain.
+    const bool fsr_linear = fsr && !hdr_path;
     pc.size[0] = (int32_t)rw, pc.size[1] = (int32_t)rh;
     // (relink, 0.7.9.3: RX_VK_UPSCALE_INPUT=composite: the game's composite before its SMAA, this frame's, the scene's size)
     VkImageView color_in = in_view;
@@ -2251,8 +2266,6 @@ bool dlss_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, Vk
         f.far_z = cam.near_z > 0 ? cam.far_z : 100000.0f;
         f.fov_y = cam.fov_y > 0 ? cam.fov_y : 0.8f;
         f.meters = kFsrMeters;
-        static const bool linear = env_switch("RX_VK_FSR_SRGB") == 0;
-        f.perceptual = !linear && !fsr_linear && !hdr_path;   // (dlss_prep.comp's colour is the network's input: the square root of the tonemapped colour)
         const uint32_t r = fsr_dispatch(s.fsr, cmd, f);
         note_work();   // (FFX's own commands, which vk_work.h does not see)
         layouts(cmd, inputs, n_inputs, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
@@ -2291,7 +2304,7 @@ bool dlss_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, Vk
         full_barrier(cmd);
         picture = s.post_final.view;
     }
-    out_pass(cmd, s, picture, !native, out_view, ow, oh, fsr_linear);
+    out_pass(cmd, s, picture, !native, out_view, ow, oh, fsr_linear, out16);
     s.last_frame = now;
     s.last_jitter[0] = cam.jitter[0], s.last_jitter[1] = cam.jitter[1];
     // (for the status line, dlss_status: the jitter DLSS (or FSR) was given, in render pixels)
