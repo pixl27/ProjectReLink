@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 476" width="1280" height="476" role="img" aria-labelledby="title">
-<title id="title">Red Tunic 5.1.1 — A new way back to Hyrule</title>
+<title id="title">Red Tunic 5.1.2 — A new way back to Hyrule</title>
 <defs>
   <linearGradient id="rt-hero"><stop stop-color="#140f14"/><stop offset="1" stop-color="#3e1522"/></linearGradient>
   <clipPath id="rt-art"><rect x="711" y="44" width="515" height="388" rx="8"/></clipPath>
@@ -43,7 +43,7 @@
 <rect x="711" y="44" width="515" height="388" rx="8" fill="none" stroke="#bd7953"/>
 <rect x="18" y="18" width="1244" height="440" rx="12" fill="none" stroke="#614637"/>
 <g font-family="system-ui,sans-serif" fill="#ffc18a" font-weight="700" font-size="17" letter-spacing="3">
-  <text x="63" y="102">RED TUNIC / 5.1.1</text>
+  <text x="63" y="102">RED TUNIC / 5.1.2</text>
   <text x="64" y="383" font-size="14">BUG FIXES · STABILITY · PERFORMANCE</text>
 </g>
 <g font-family="Georgia,serif" font-size="74" fill="#f9edd7">

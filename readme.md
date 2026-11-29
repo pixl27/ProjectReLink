@@ -1,10 +1,10 @@
-![Red Tunic 5.1.1 — a native PC journey back to Hyrule](assets/marketing/hero.svg)
+![Red Tunic 5.1.2 — a native PC journey back to Hyrule](assets/marketing/hero.svg)
 
 # Return to Hyrule on PC
 
 Red Tunic is an independent native PC project for **The Legend of Zelda: Ocarina of Time**. It builds from your own supported game copy, then lets you play with Vulkan graphics, familiar controls and settings for your machine.
 
-**[Get Red Tunic 5.1.1](https://github.com/spacefarergames/RedTunic/releases/tag/v5.1.1)** · **[Visit the project site](https://spacefarergames.github.io/RedTunic/)** · [Start here](#start-with-your-own-game) · [See the official game gallery](https://www.nintendo.com/en-gb/Games/Nintendo-Switch-2-games/The-Legend-of-Zelda-Ocarina-of-Time-3115664.html) · [Release notes](RELEASE_NOTES_5.1.1.md)
+**[Get Red Tunic 5.1.2](https://github.com/spacefarergames/RedTunic/releases/tag/v5.1.2)** · **[Visit the project site](https://spacefarergames.github.io/RedTunic/)** · [Start here](#start-with-your-own-game) · [See the official game gallery](https://www.nintendo.com/en-gb/Games/Nintendo-Switch-2-games/The-Legend-of-Zelda-Ocarina-of-Time-3115664.html) · [Release notes](RELEASE_NOTES_5.1.2.md)
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -18,7 +18,7 @@ On supported Windows Vega systems, fresh builds use the 720p Vega profile and sk
 2. **Pick how you want to set it up.** Use the Windows Builder, the Linux AppImage, or RecompLauncher’s Easy Setup.
 3. **Build and play on your PC.** Your game files stay on your machine. The download contains the setup tools, not the game.
 
-For 5.1.1, download the current Builder and rebuild into your existing output folder to retain your saves, settings and compatible shader caches. RecompLauncher keeps its own build and saves in its separate `recompdata` folder.
+For 5.1.2, download the current Builder and rebuild into your existing output folder to retain your saves, settings and compatible shader caches. RecompLauncher keeps its own build and saves in its separate `recompdata` folder.
 
 ![Graphics and hardware](assets/marketing/hardware.svg)
 
@@ -55,19 +55,19 @@ See the official **Ocarina of Time** screenshots and game details on [Nintendo�
 
 ## Get the Upgrade!
 
-<a href="https://github.com/spacefarergames/RedTunic/releases/tag/v5.1.1"><img src="site/assets/get-the-upgrade.webp" width="580" alt="Link looks up at a red tunic suspended in golden light. Get Red Tunic 5.1.1."></a>
+<a href="https://github.com/spacefarergames/RedTunic/releases/tag/v5.1.2"><img src="site/assets/get-the-upgrade.webp" width="580" alt="Link looks up at a red tunic suspended in golden light. Get Red Tunic 5.1.2."></a>
 
-Version 5.1.1 improves the Windows Builder and adds optional native cloth and dense mirror binding experiments. [Read the 5.1.1 release notes](RELEASE_NOTES_5.1.1.md).
+Version 5.1.2 fixes camera history and Vulkan resource handling. [Read the 5.1.2 release notes](RELEASE_NOTES_5.1.2.md).
 
 ### Choose your setup
 
 | Your system | Get started |
 |---|---|
-| **Windows x64** | [Portable download](https://github.com/spacefarergames/RedTunic/releases/download/v5.1.1/RedTunic-v5.1.1-Windows-x64.zip) — extract the folder and open `RedTunic.exe`. |
-| **Linux x86-64 / SteamOS** | [AppImage](https://github.com/spacefarergames/RedTunic/releases/download/v5.1.1/RedTunic-v5.1.1-x86_64.AppImage) or [portable tarball](https://github.com/spacefarergames/RedTunic/releases/download/v5.1.1/RedTunic-v5.1.1-Linux-x86_64.tar.gz); glibc 2.35+. |
+| **Windows x64** | [Portable download](https://github.com/spacefarergames/RedTunic/releases/download/v5.1.2/RedTunic-v5.1.2-Windows-x64.zip) — extract the folder and open `RedTunic.exe`. |
+| **Linux x86-64 / SteamOS** | [AppImage](https://github.com/spacefarergames/RedTunic/releases/download/v5.1.2/RedTunic-v5.1.2-x86_64.AppImage) or [portable tarball](https://github.com/spacefarergames/RedTunic/releases/download/v5.1.2/RedTunic-v5.1.2-Linux-x86_64.tar.gz); glibc 2.35+. |
 | **RecompLauncher** | Install the launcher, choose your supported game and run Easy Setup. [Setup guide](docs/recomplauncher.md) |
 
-[All downloads and checksums](https://github.com/spacefarergames/RedTunic/releases/tag/v5.1.1) · [Get help](https://github.com/spacefarergames/RedTunic/issues) · [Source and licenses](LICENSE)
+[All downloads and checksums](https://github.com/spacefarergames/RedTunic/releases/tag/v5.1.2) · [Get help](https://github.com/spacefarergames/RedTunic/issues) · [Source and licenses](LICENSE)
 
 Red Tunic is an unofficial, independent project based on Hookshot. Nintendo, AMD, Valve and IGN retain their respective trademarks and media rights. **No game files, keys, prebuilt game executables, saves or shader caches are distributed.**
 
