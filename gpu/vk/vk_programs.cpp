@@ -30,6 +30,9 @@
 #include "module_ids.h"
 #include "load_default.h"
 #include "vk_programs.h"
+#ifdef _WIN32
+#include <psapi.h>
+#endif
 #include "descriptor_array_census.h"
 
 namespace mkwvk {
@@ -512,9 +515,53 @@ void programs_load_wait(uint64_t key) {
 }
 
 namespace {
+// Creating pipelines speculatively can grow the driver's private commit as
+// new areas are visited. On Windows stop admitting new jobs while the system
+// is paging or near its commit limit. The first draw/dispatch still loads normally.
+bool speculative_load_paused() {
+#ifdef _WIN32
+    static std::atomic<int64_t> next_check{0};
+    static std::atomic<bool> paused{false};
+    const int64_t now = now_ns();
+    auto next = next_check.load(std::memory_order_relaxed);
+    if (now >= next && next_check.compare_exchange_strong(next, now + 250000000, std::memory_order_relaxed)) {
+        MEMORYSTATUSEX memory{sizeof(memory)};
+        if (GlobalMemoryStatusEx(&memory)) {
+            const bool was = paused.load(std::memory_order_relaxed);
+            uint64_t process_commit = 0;
+            bool shared_limit = false;
+            if (dev.facts.integrated() && memory.ullTotalPhys <= (20ull << 30)) {
+                // A growing page file can hide pressure from the commit limit
+                // even when this process alone has committed more than RAM.
+                PROCESS_MEMORY_COUNTERS_EX usage{};
+                usage.cb = sizeof(usage);
+                if (K32GetProcessMemoryInfo(GetCurrentProcess(),
+                                            reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&usage), sizeof(usage))) {
+                    process_commit = usage.PrivateUsage;
+                    const auto limit = memory.ullTotalPhys - (was ? memory.ullTotalPhys / 8 : 0);
+                    shared_limit = process_commit >= limit;
+                }
+            }
+            const bool low = shared_limit || memory.ullAvailPhys < ((was ? 2560ull : 1536ull) << 20) ||
+                             memory.ullAvailPageFile < ((was ? 4096ull : 2560ull) << 20);
+            if (low != was) {
+                paused.store(low, std::memory_order_relaxed);
+                logf("vk: speculative program loads %s (%llu MiB RAM and %llu MiB commit available, %llu MiB private commit on shared-memory check)",
+                     low ? "paused" : "resumed", (unsigned long long)(memory.ullAvailPhys >> 20),
+                     (unsigned long long)(memory.ullAvailPageFile >> 20),
+                     (unsigned long long)(process_commit >> 20));
+            }
+        }
+    }
+    return paused.load(std::memory_order_relaxed);
+#else
+    return false;
+#endif
+}
 /// (the game's thread, at a create call) the program's unit queued if the prepare kept something for its stages
 void load_at_create(const nvn_prog& prog, const CreatedProgram& made) {
     if (!index_ready.load(std::memory_order_acquire)) return void(census.units_early++);
+    if (speculative_load_paused()) return;
     uint64_t unit = made.compute ? 0x5EED : made.mesh ? 0x3E54 : 0x6A;
     for (const uint64_t c : made.codes) unit = (unit ^ c) * 1099511628211ull;
     unit |= 1;

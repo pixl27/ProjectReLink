@@ -4969,7 +4969,7 @@ void texture_ahead_gone(const nvn_tex* t) {
 // Physical RAM and commit headroom are pressure signals. The gate stops speculative work only.
 void texture_ahead_update_pressure() {
 #ifdef _WIN32
-    static const bool on = env_on("RX_VK_TEX_AHEAD_PRESSURE");
+    static const bool on = env_on_or("RX_VK_TEX_AHEAD_PRESSURE", true);
     const bool stream = mip_stream_on();
     if ((!on && !stream) || !policy_rule::windows_vega_compat(dev.facts)) return;
     static int64_t next_check = 0;
