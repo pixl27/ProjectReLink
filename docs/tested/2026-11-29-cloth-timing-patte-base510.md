@@ -1,0 +1,3 @@
+| Date | Build | OS / desktop | GPU / driver | CPU / RAM | Settings | Where | Result |
+|---|---|---|---|---|---|---|---|
+| 2026-11-29 | Installed Red Tunic 5.1.0 runtime copied to a private test folder | Windows 11, automated 720p input | Radeon Vega 1002:15e7, AMD Vulkan driver 0x800117 | Ryzen 5 5625U, 15,738 MB | Queue timing mode, normal mirror policy, copied warm shader seed, shader preparation off | Kokiri Forest as Child Link, 875 presented intervals | patte, baseline-510. Median 33.920 ms and p99 48.910 ms. The private trial retained its original shader pipeline stamp and GPU identity. |
