@@ -436,7 +436,11 @@ void recording_wait(Recording& r) {
 
 uint64_t completed() {
     uint64_t v = 0;
-    vkGetSemaphoreCounterValue(dev.device, timeline, &v);
+    // A failed query or the lost-device sentinel seen by Rekarina does
+    // not establish that any staged write or replay resource is ready.
+    const VkResult result = vkGetSemaphoreCounterValue(dev.device, timeline, &v);
+    if (result == VK_ERROR_DEVICE_LOST) device_lost();
+    if (result != VK_SUCCESS || v == UINT64_MAX) return 0;
     memory_staged_apply(v);   // (RX_VK_POOL_MIRROR: the write-backs staged up to v in guest memory before anyone is told v is done)
     return v;
 }

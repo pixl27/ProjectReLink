@@ -80,6 +80,10 @@ def main():
     stray = [s for s in sites if not re.search(r"== VK_ERROR_DEVICE_LOST\) device_lost\(\);", s)]
     if stray:
         raise SystemExit("FAIL: a device lost that does not end the process: " + "; ".join(stray))
+    completion = block(replay, "uint64_t completed() {")
+    guard = "if (result != VK_SUCCESS || v == UINT64_MAX) return 0;"
+    if guard not in completion or completion.index(guard) > completion.index("memory_staged_apply(v)"):
+        raise SystemExit("FAIL: failed or sentinel reads must not publish staged writes")
     # (the report is logf lines, which the host queues on Windows: replay_fatal writes the queue out before _Exit)
     fatal = block(replay, "[[noreturn]] void replay_fatal(")
     if "host->log_flush()" not in fatal or fatal.index("host->log_flush()") > fatal.index("std::_Exit("):

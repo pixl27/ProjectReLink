@@ -865,6 +865,13 @@ Staging staging(uint64_t n, uint64_t align = 256) {
         arenas.push_back(a);
         return {a.buffer, 0, a.mapped, a.allocation};
     }
+    // Rekarina 2.0 avoids repeating refused staging allocations in one
+    // frame. Keep Red Tunic's existing arenas and spare eligible first.
+    static const bool defer_refused = env_on("RX_VK_STAGING_REFUSAL_MEMO");
+    static uint64_t refused_recording, refused_completed, refused_size;
+    if (defer_refused && refused_size && refused_size == need &&
+        refused_recording == rec_value && refused_completed == completed_value)
+        return {};
     if (spare_on()) spare_arenas.made_here++;
     const auto make = [&](uint64_t size) { return arena_make(a, size); };
     MemKindScope mem_kind_(MemKind::Staging);   // (RX_VK_RES_LOG)
@@ -881,8 +888,16 @@ Staging staging(uint64_t n, uint64_t align = 256) {
         if (told++ < 8)
             logf("vk: staging: no %llu MB arena could be made (%zu kept); %s", (unsigned long long)(kArena >> 20), arenas.size(),
                  small ? "one of the size asked for instead" : "the upload waits");
-        if (!small) return {};
+        if (!small) {
+            if (defer_refused) {
+                refused_recording = rec_value;
+                refused_completed = completed_value;
+                refused_size = need;
+            }
+            return {};
+        }
     }
+    if (defer_refused) refused_size = 0;
     {   // (hookshot: what making a staging arena costs the replay thread: on a card with resizable BAR it is VRAM the driver hands
         // out, and a scene change made several right after the idle ones were freed)
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_make).count();

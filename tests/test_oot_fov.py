@@ -19,12 +19,14 @@ import oot_fov
 
 
 class InstallTests(unittest.TestCase):
-    def install(self, words=None, build_id=oot_fov.BUILD_ID, existing=None):
+    def install(self, words=None, build_id=oot_fov.BUILD_ID, existing=None, history=oot_fov.WORDS[0]):
         class Lifter:
             after = {} if existing is None else dict(existing)
 
         class Image:
             def word(self, pc):
+                if pc == oot_fov.HISTORY_SITE:
+                    return history
                 return (oot_fov.WORDS if words is None else words)[(pc - oot_fov.SITE) // 4]
 
         lifter = Lifter()
@@ -32,10 +34,14 @@ class InstallTests(unittest.TestCase):
         return result, lifter.after
 
     def test_supported_site_and_existing_hook(self):
-        count, after = self.install(existing={oot_fov.SITE: "prior();"})
-        self.assertEqual(count, 1)
+        count, after = self.install(existing={oot_fov.SITE: "prior();", oot_fov.HISTORY_SITE: "history();"})
+        self.assertEqual(count, 2)
         self.assertEqual(after[oot_fov.SITE], "prior();\n" + oot_fov.HOOK)
+        self.assertEqual(after[oot_fov.HISTORY_SITE], "history();\n" + oot_fov.HOOK)
         self.assertIn("hos_oot_fov(c, c->x[19]);", after[oot_fov.SITE])
+
+    def test_unknown_history_load_preserves_primary_hook(self):
+        self.assertEqual(self.install(history=0), (1, {oot_fov.SITE: oot_fov.HOOK}))
 
     def test_rejects_wrong_build_and_each_changed_instruction(self):
         self.assertEqual(self.install(build_id="another build"), (0, {}))

@@ -980,6 +980,7 @@ SW(RX_VK_STAGING_BURST_S, tune, int, "2 s", "Sets how long recently used staging
 SW(RX_VK_STAGING_IDLE_S, tune, int, "30 s (5 s while Linux memory pressure is on)", "Sets how many seconds a staging arena may go unused before it counts as stale and is freed; 0 keeps them.")
 SW(RX_VK_STAGING_KEEP_MB, hw, int, "128 MB when the driver allows 6.5 GB or less, 256 MB elsewhere", "Sets how many MB of idle staging arenas are kept instead of freed.")
 SW(RX_VK_STAGING_PREWARM, tune, int, "4 arenas", "How many staging arenas are made at the start, on an empty device; 0: none.")
+SW(RX_VK_STAGING_REFUSAL_MEMO, attempt, bool, "off", "1 defers a repeated staging allocation of the same size after a refusal, until replay records or completes more work. Existing arenas and the spare are still checked first.")
 SW(RX_VK_STAGING_SPARE, hw, bool, "on when more staging than one arena is kept (staging_keep), off elsewhere", "1 keeps freed staging arenas as spares to take again; 0 (or off, false, no) frees them.")
 GONE(RX_VK_STARTUP_SCREEN, "2026-11-16", "it does nothing: a windowed start always prepares behind the start-up screen")
 SW(RX_VK_START_DELAY, diag, int, "no delay", "Sleeps that many seconds before the replay starts, to imitate a long first start.")

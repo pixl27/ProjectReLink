@@ -24,6 +24,12 @@ def main():
         raise SystemExit("a staging arena that cannot be made at 64 MB is not tried at the size asked for")
     if body.index("make(std::max(kArena, need))") > body.index("make(need)"):
         raise SystemExit("the small arena is tried before the 64 MB one")
+    guard = "refused_recording == rec_value && refused_completed == completed_value"
+    if not body.index("spare_take(a)") < body.index(guard) < body.index("make(std::max(kArena, need))"):
+        raise SystemExit("the refusal memo must leave reusable memory eligible and expire as the GPU advances")
+    failure = block(body, "if (!small) {")
+    if "refused_size = need;" not in failure:
+        raise SystemExit("the refusal memo must only record a size after every allocation attempt failed")
     # (staging() makes its arenas through arena_make, which the spare's worker shares: the unmapped one is destroyed there)
     if "return arena_make(a, size);" not in body:
         raise SystemExit("staging() does not make its arenas through arena_make")
