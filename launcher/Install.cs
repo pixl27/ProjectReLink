@@ -637,8 +637,8 @@ public partial class MainWindow
         SwitchRow(RowsGame, L("Entrée dans le menu Démarrer", "Start menu entry"), null, out StartTick, out _);
         DesktopTick.IsChecked = File.Exists(Finder.DesktopLink);
         StartTick.IsChecked = File.Exists(Finder.StartLink);
-        DesktopTick.Click += ShortcutsChanged;
-        StartTick.Click += ShortcutsChanged;
+        // (Checked/Unchecked, not Click: the Options arrows set IsChecked, which raises no Click)
+        foreach (var tick in new[] { DesktopTick, StartTick }) { tick.Checked += ShortcutsChanged; tick.Unchecked += ShortcutsChanged; }
         StorageNote = new TextBlock { Style = St("RowHint"), Margin = new Thickness(0) };
         FreeLink = new Button { Style = St("Link"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
         FreeLink.Click += FreeSpace;
@@ -652,7 +652,9 @@ public partial class MainWindow
         if (!updating)
         {
             Finder.Shortcuts(finished, true, true);
+            settingTicks = true;   // (the switches say what was just made: they make nothing themselves)
             DesktopTick.IsChecked = StartTick.IsChecked = true;
+            settingTicks = false;
         }
         else Finder.RefreshShortcuts(finished);
         if (Finder.ShortcutError != null) AddLog("shortcut not made: " + Finder.ShortcutError);
@@ -666,9 +668,11 @@ public partial class MainWindow
         CheckLatest();
     }
 
+    bool settingTicks;
+
     void ShortcutsChanged(object sender, RoutedEventArgs e)
     {
-        if (s.Folder.Length > 0) Finder.Shortcuts(s.Folder, DesktopTick.IsChecked == true, StartTick.IsChecked == true);
+        if (!settingTicks && s.Folder.Length > 0) Finder.Shortcuts(s.Folder, DesktopTick.IsChecked == true, StartTick.IsChecked == true);
     }
 
     /// What ReLink keeps on the PC, said once the game is ready, with the way to let it go
