@@ -1205,8 +1205,17 @@ struct FaultGate {
     std::mutex mu;
     std::condition_variable cv;
     std::unordered_set<uint64_t> bad, building;
+    std::unordered_set<uint64_t> earlier;   // (of bad: those read from the file, faulted in an earlier run, not in this one)
     bool serial = false;
 };
+/// (relink) A program the driver faulted on in an earlier run is built without the driver's optimizer, where the faults were
+/// seen (AMD's compiler on Kokiri's cloth program 6eaa646d07ea4e43: its stitching and fringes were left out of every frame and
+/// showed as white holes), instead of being left out. Nothing of the fault is in this run's driver, and the build that faults is
+/// the optimizer's. A program that faults without it too is kept out as before. RX_VK_FAULTED_NOOPT=0: left out, as before
+bool faulted_noopt_on() {
+    static const bool on = !getenv("RX_VK_FAULTED_NOOPT") || atoi(getenv("RX_VK_FAULTED_NOOPT")) != 0;
+    return on;
+}
 int driver_faults_mode() {
     static const int mode = getenv("RX_VK_DRIVER_FAULTS") ? std::clamp(atoi(getenv("RX_VK_DRIVER_FAULTS")), 0, 2) : 1;
     return mode;
@@ -1234,15 +1243,18 @@ FaultGate& fault_gate() {
             char extra = 0;
             if (l.empty() || l[0] == '#') continue;
             if (sscanf(l.c_str(), "%x %x %llx %c", &v, &d, &k, &extra) != 3) continue;
-            if (v == dev.props.vendorID && d == dev.props.driverVersion && k) kept += g.bad.insert(k).second;
+            if (v == dev.props.vendorID && d == dev.props.driverVersion && k) kept += g.bad.insert(k).second, g.earlier.insert(k);
         }
         g.serial = driver_faults_mode() == 2 || dev.props.vendorID == 0x1002;
-        if (kept) logf("vk: %zu programs the driver faulted on in earlier runs are not built (%s; RX_VK_DRIVER_FAULTS=0: they are)", kept, driver_faults_path().c_str());
+        if (kept)
+            logf("vk: %zu programs the driver faulted on in earlier runs are %s (%s; RX_VK_DRIVER_FAULTS=0: built as any other)", kept,
+                 faulted_noopt_on() ? "built without its optimizer (RX_VK_FAULTED_NOOPT=0: not built)" : "not built",
+                 driver_faults_path().c_str());
         if (g.serial) logf("vk: one build of a program goes to the driver at a time (%s; RX_VK_DRIVER_FAULTS=0: as many as ask)", driver_faults_mode() == 2 ? "RX_VK_DRIVER_FAULTS=2" : "AMD");
     });
     return g;
 }
-enum { kGateGo, kGateBusy, kGateFaulted };
+enum { kGateGo, kGateBusy, kGateFaulted, kGateNoOpt };
 /// Before a build of a program goes to the driver. kGateGo: build, then fault_gate_end. kGateFaulted: do not build. With wait
 /// false (a build that must not block) a program being built right now answers kGateBusy
 void fault_file_add(uint64_t key);
@@ -1250,6 +1262,15 @@ int fault_gate_begin(uint64_t key, bool wait) {
     if (!driver_faults_mode() || !key) return kGateGo;
     FaultGate& g = fault_gate();
     std::unique_lock lk(g.mu);
+    if (g.earlier.count(key) && faulted_noopt_on()) {   // (kGateNoOpt: build without the optimizer, then fault_gate_end)
+        if (g.serial) {
+            if (wait) g.cv.wait(lk, [&] { return !g.earlier.count(key) || !g.building.count(key); });
+            if (!g.earlier.count(key)) return kGateFaulted;   // (it faulted without the optimizer too, meanwhile)
+            if (g.building.count(key)) return kGateBusy;
+            g.building.insert(key);
+        }
+        return kGateNoOpt;
+    }
     if (!g.serial) return g.bad.count(key) ? kGateFaulted : kGateGo;
     if (wait) g.cv.wait(lk, [&] { return g.bad.count(key) || !g.building.count(key); });
     if (g.bad.count(key)) return kGateFaulted;
@@ -1264,7 +1285,7 @@ void fault_gate_end(uint64_t key, bool faulted) {
     {
         std::lock_guard lk(g.mu);
         g.building.erase(key);
-        if (faulted) fresh = g.bad.insert(key).second;
+        if (faulted) fresh = g.bad.insert(key).second, g.earlier.erase(key);   // (without the optimizer too: kept out from now on)
     }
     g.cv.notify_all();
     if (!fresh) return;
@@ -2381,7 +2402,8 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
     VkResult r = kDriverFault;
     const int gate = fault_gate_begin(p.key, !driver_cache_only);   // (a warm-up build never waits behind another build)
     if (gate == kGateBusy) return VK_NULL_HANDLE;
-    if (gate == kGateGo) {
+    if (gate == kGateNoOpt) ci.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+    if (gate == kGateGo || gate == kGateNoOpt) {
         r = guarded_graphics(part >= 0 || driver_cache_only ? VK_NULL_HANDLE : pcache, &ci, &pl, p.key);
         if (r == kDriverFault) {   // (what was handed to the driver, for whoever reads the log)
             static std::atomic<int> told{0};
@@ -2412,6 +2434,12 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
             if (told++ < 20)
                 logf("vk: %s %016llx failed (%d) with the driver's optimizer: %s", part >= 0 ? "a library of" : "graphics pipeline for",
                      (unsigned long long)p.key, (int)first, r == VK_SUCCESS ? "made without it" : "not made without it either");
+        }
+        if (gate == kGateNoOpt) {
+            static std::atomic<int> told{0};
+            if (told++ < 20)
+                logf("vk: graphics pipeline for %016llx (the driver faulted on it in an earlier run) built without its optimizer: %s",
+                     (unsigned long long)p.key, r == VK_SUCCESS ? "made" : r == kDriverFault ? "faulted again, kept out" : "not made");
         }
         fault_gate_end(p.key, r == kDriverFault);
     }
