@@ -38,6 +38,7 @@ import walk   # (hookshot) the kit's walk, with one shared entry per plain op's 
 import discover   # (hookshot) the discovery's walks in new processes where there is no fork
 import lift_fixes
 import entry_hooks
+import oot_native_cloth
 import suyu_rt_fixes
 import fpxkeep   # (hookshot) NaN and infinite operands, exact-zero multiply-adds kept off the software bodies (A64_FPXKEEP)
 import chunks
@@ -59,6 +60,7 @@ dead_flags.install()
 walk.install()
 lift_fixes.install()
 entry_hooks.install()   # (host/*.c's ENTRY_HOOK_SYM hooks at the entry of their SDK functions: add() below)
+oot_native_cloth.install_emitter()
 suyu_rt_fixes.install()
 fpxkeep.install()   # (after fastvec's: it edits the kit's lane routes and wraps fpx_header around fastvec's)
 
@@ -201,7 +203,6 @@ def main():
         oot_jitter.install(L, img)
     discover.discover(L, img_dir, chunks.file_jobs(), max_insns=a.max_func)
     if a.standalone:
-        import oot_native_cloth
         oot_native_cloth.install(L, img, next((m["build_id"] for m in meta["modules"] if m["name"] == "main"), ""))
     if a64_lift.local_regs() or a64_lift.local_flags():   # (C spliced after an instruction reads and writes the context)
         print("locals: %d functions with spliced code kept in the context" % local_regs.keep_spliced(L))

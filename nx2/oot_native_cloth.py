@@ -1,5 +1,7 @@
 """Cloth sites from Longshot cda3d8837, restricted to the supported build."""
 
+import a64_lift
+
 BUILD_ID = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"
 
 # (function, hook offset, jump offset, callback, masked instruction signatures)
@@ -62,6 +64,32 @@ def install(lifter, img, build_id):
         if target is not None:
             lifter.funcs[entry][1].add(entry + target)
             call = f"if ({call}) goto L_{entry + target:08x}"
+        # A label forces the kit to flush its pending fast-float region.
+        lifter.funcs[entry][1].add(entry + offset)
         lifter.before.setdefault(entry, {})[entry + offset] = f"{{ {declaration} {call}; }}"
     print(f"native cloth: {len(SITES)} checked lift sites installed")
     return len(SITES)
+
+
+def install_emitter():
+    """Splice at emitted labels without altering the vendored lifter."""
+    original_emit = a64_lift.Lifter.emit_function
+    original_dead_flags = a64_lift.Lifter.dead_flags
+
+    def dead_flags(self, body, pcs, texts):
+        # The ordinary control-flow graph cannot see the edges added below.
+        if getattr(self, "before", {}).get(self.cur):
+            return {}
+        return original_dead_flags(self, body, pcs, texts)
+
+    def emit_function(self, entry, texts):
+        text, refs = original_emit(self, entry, texts)
+        for pc, call in getattr(self, "before", {}).get(entry, {}).items():
+            label = f"L_{pc:08x}:;\n"
+            if text.count(label) != 1:
+                raise RuntimeError(f"native cloth: missing or duplicate lift label at {pc:#x}")
+            text = text.replace(label, label + call + "\n", 1)
+        return text, refs
+
+    a64_lift.Lifter.dead_flags = dead_flags
+    a64_lift.Lifter.emit_function = emit_function

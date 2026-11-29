@@ -2235,8 +2235,7 @@ class Lifter:
             out.append("c->x[16] = 0x%xULL; c->x[17] = 0x%xULL; TAILCALL(%s);\n}" % (slot, t, name))
             return "\n".join(out) + "\n", self.refs
         pcs = sorted(body)
-        before = getattr(self, "before", {}).get(e, {})
-        dead = {} if before or os.environ.get("A64_KEEP_FLAGS") else self.dead_flags(body, pcs, texts)
+        dead = {} if os.environ.get("A64_KEEP_FLAGS") else self.dead_flags(body, pcs, texts)
         frame = not os.environ.get("A64_MARK_FRAME")
         local = local_regs() and e not in self.no_local and local_regs_here(self.fname(e))
         dirty = self.dirty_regs(body, pcs, texts) if local else None
@@ -2259,7 +2258,7 @@ class Lifter:
             (k, w) = body[pc]
             kind = k[0]
             joins = False
-            if ff and kind == "op" and pc not in self.after and pc not in before and not (pc in labels or (pc == e and e in labels)):
+            if ff and kind == "op" and pc not in self.after and not (pc in labels or (pc == e and e in labels)):
                 t, f = texts[(w, pc) if pc_relative(w) else w]
                 if not f & (a64emit.UNHANDLED | a64emit.TERMINATOR):
                     joins = ff_joins(t, dead[pc] if pc in dead else None)
@@ -2267,8 +2266,6 @@ class Lifter:
                 flush()
             if pc in labels or (pc == e and e in labels):
                 out.append("L_%08x:;" % pc)
-            if pc in before:
-                out.append(before[pc])
             if self.comments:
                 (run.append((pc, "/* %08x: %08x */" % (pc, w))) if joins else
                  out.append("/* %08x: %08x */" % (pc, w)))
