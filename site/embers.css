@@ -65,6 +65,22 @@ h3 { font-family: var(--serif); font-weight: 600; }
 .button.primary:hover { background: #ffce93; color: #29141b; }
 .video-card a, .download-more { font-size: .95rem; }
 
+.nav nav { gap: clamp(12px, 2vw, 32px); }
+.facts strong { font-size: .95rem; font-weight: 700; }
+.hardware-panel p, .feature-list p, .engineering .lead, .section-heading > p:last-child,
+.section-top > p, .faq details p { font-size: 1.05rem; line-height: 1.65; }
+.maintenance { background: radial-gradient(ellipse at 6% 85%, #46202b, transparent 65%), #20141e; border-block: 1px solid var(--line); }
+.maintenance-layout { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(24px, 7vw, 90px); }
+.maintenance-links { display: grid; gap: 14px; }
+.maintenance-links article { padding: 22px 26px; background: #241821; border: 1px solid var(--line); border-radius: 8px; }
+.maintenance-links h3 { margin-bottom: .35rem; }
+.maintenance-links p { margin-bottom: .5rem; }
+.maintenance-links a { color: var(--red); text-decoration: underline; text-underline-offset: .2em; }
+.video-mount { background: #32202a; }
+.nav-download { white-space: nowrap; }
+@media (max-width: 850px) { .nav nav a[href="#media"] { display: none; } }
+@media (max-width: 720px) { .maintenance-layout { grid-template-columns: 1fr; } }
+
 .fire-bed { position: absolute; inset: 0; overflow: hidden; z-index: -1; pointer-events: none; }
 .fire-bed::before, .fire-bed::after {
   content: ''; position: absolute; inset: auto 0 -15% 12%; height: 60%;
@@ -90,7 +106,14 @@ h3 { font-family: var(--serif); font-weight: 600; }
 .motion-ready [data-reveal].in-view, .motion-ready [data-reveal]:focus-within { opacity: 1; transform: none; }
 .motion-ready [data-drift] { translate: 0 var(--drift, 0px); }
 @media (max-width: 700px) {
-  .hero-copy h1 { font-size: clamp(55px, 13vw, 80px); }
+  .hero, .hardware-panels, .engineering, .faq, .download-section > .wrap,
+  .video-grid, .maintenance-layout { grid-template-columns: minmax(0, 1fr); }
+  .hero-copy h1 { font-size: clamp(42px, 13vw, 80px); }
+  .hero-visual { min-width: 0; }
+  .visual-label, .image-caption { flex-wrap: wrap; }
+  .nav-download { font-size: 14px; }
+  .nav-download span { margin-left: 4px; }
+  .download-section h2 { font-size: clamp(46px, 13vw, 70px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .fire-bed::before, .fire-bed::after, .fire-bed span { animation: none; }

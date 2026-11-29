@@ -8,7 +8,7 @@ Red Tunic is an independent native PC project for **The Legend of Zelda: Ocarina
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-![Your copy. Your PC. Your build.](assets/marketing/play.svg)
+![Build and play](assets/marketing/play.svg)
 
 On supported Windows Vega systems, fresh builds use the 720p Vega profile and skip automatic startup precompilation. Uncached pipelines may still compile during play.
 
@@ -20,7 +20,7 @@ On supported Windows Vega systems, fresh builds use the 720p Vega profile and sk
 
 For 5.1.0, download the current Builder and rebuild into your existing output folder to retain your saves, settings and compatible shader caches. RecompLauncher keeps its own build and saves in its separate `recompdata` folder.
 
-![Hardware, with context](assets/marketing/hardware.svg)
+![Graphics and hardware](assets/marketing/hardware.svg)
 
 ## Tuned for compact PCs, measured on Radeon
 
@@ -30,7 +30,13 @@ For 5.1.0, download the current Builder and rebuild into your existing output fo
 
 The 5.0 series speeds up a CPU texture-decoding path, adds a 720p output choice with an optional higher-resolution limit, and lets you lower distant object detail to 50%. These changes improve specific work and display options; they do not promise a fixed frame rate or stutter-free play. [Read the measurements](docs/recomp-performance-survey-2026-11-26.md).
 
-![Tuned with evidence](assets/marketing/features.svg)
+![Maintenance and testing](assets/marketing/features.svg)
+
+## Project status
+
+Red Tunic has reached its planned feature scope. Development now focuses on **bug fixes, stability, and measured performance improvements**. We review upstream fixes for correctness, shader-cache compatibility and regressions on the hardware Red Tunic supports.
+
+If you report a crash or stutter, include your Red Tunic version, GPU and driver, the affected area, and steps to reproduce it. The in-game **Bug report** option can collect diagnostic details locally. [Report an issue](https://github.com/spacefarergames/RedTunic/issues) · [Tested configurations](docs/tested-configurations.md) · [Upstream performance survey](docs/upstream-performance-2026-11-29.md)
 
 - **A native PC build.** Red Tunic recompiles the game for x64 and replays graphics through Vulkan, with a compute fallback for GPUs without mesh shaders.
 - **Faster texture loading work.** The revised 5.0.3 uses GPU ASTC decoding on supported Windows Vega systems. Spirit Temple was playtested at 720p with the GPU decoder active. The CPU decoder is still available.
@@ -39,13 +45,13 @@ The 5.0 series speeds up a CPU texture-decoding path, adds a 720p output choice 
 - **A familiar setup.** RecompLauncher support includes named game inputs, build-ID checks, setup progress, settings and saves.
 - **Your shader cache stays yours.** Keep your cache folder when updating. Compatible caches are reused. Choose All in the Builder to prepare outstanding shaders and predicted pipelines.
 
-## Explore Hyrule
-
-<img src="assets/marketing/ember-triforce.svg" width="80" height="72" alt="Golden Triforce with flame embers">
+![Explore the adventure](assets/marketing/gallery.svg)
 
 ## Explore the adventure
 
 See the official **Ocarina of Time** screenshots and game details on [Nintendo’s gallery page](https://www.nintendo.com/en-gb/Games/Nintendo-Switch-2-games/The-Legend-of-Zelda-Ocarina-of-Time-3115664.html). Watch the [IGN gameplay overview](https://www.youtube.com/watch?v=lP8PEivKVbg) or [IGN remake preview](https://www.youtube.com/watch?v=aoqemZVeIzw). Those show the Nintendo release; they are not Red Tunic performance captures.
+
+![Downloads and updates](assets/marketing/downloads.svg)
 
 ## Get the Upgrade!
 
