@@ -368,6 +368,9 @@ bool vram_usage(uint64_t* used, uint64_t* budget, uint64_t* block_free = nullptr
 /// vram_usage asked of the driver now (VMA asks again for a new frame index), for the status line; false when the driver
 /// gives no budget (VK_EXT_memory_budget): used is then the game's own allocations
 bool vram_usage_now(uint64_t* used, uint64_t* budget);
+/// (vk_texture.cpp, issue 210) The driver refused `bytes` of device-local memory with `pct` % of its allowance used (under 90):
+/// the system's commit is short, so the textures leave more of it from now on. Any thread
+void vram_refused_under_budget(uint64_t bytes, int pct);
 int64_t replay_gpu_ns_total();   // (vk_replay.cpp: the recordings' GPU time so far, in ns; the detailed FPS counter)
 void vma_log_heaps();
 PFN_vkGetInstanceProcAddr instance_proc();   // vk_main.cpp

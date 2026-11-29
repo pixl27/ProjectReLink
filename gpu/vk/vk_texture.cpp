@@ -319,6 +319,61 @@ bool pagefile_grows() {
     return grows;
 }
 #endif
+// (relink, issue 210) The headroom learnt from the driver's refusals: what was left to commit when it refused device-local
+// memory it allows (vk_vma.cpp: under 90 % of its allowance used; here: under 4 GB and a tenth of the limit left to commit,
+// twice within a minute) plus 1 GB, at most 8 GB; 0 while none came. A 16 GB RX 9060
+// XT on a 16 GB PC with a page file Windows grows: 7.4 GB of VRAM used of 15.4 allowed, 2.2-2.5 GB left to commit, so the
+// 512 MB headroom never squeezed, and the driver refused every new block: images in system memory ("shared"), then a crash.
+// Not learnt with RX_VK_COMMIT_FREE_MB set
+std::atomic<uint64_t> commit_learnt{0};
+std::atomic<bool> commit_ask_now{false};
+}   // namespace
+void vram_refused_under_budget(uint64_t bytes, int pct) {
+#ifdef _WIN32
+    if (getenv("RX_VK_COMMIT_FREE_MB")) return;
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof ms;
+    if (!GlobalMemoryStatusEx(&ms)) return;
+    uint64_t left = ms.ullAvailPageFile;
+    pagefile_grows();
+    const uint64_t most = ms.ullTotalPhys + (pagefile_max_mb << 20);
+    if (pagefile_max_mb && most > ms.ullTotalPageFile) left += most - ms.ullTotalPageFile;
+    const uint64_t limit = std::max<uint64_t>(ms.ullTotalPageFile, most);
+    // (only where commit is short indeed: under 4 GB left and under a tenth of the commit limit (issue 210's PC: 2.2-2.5 GB of
+    // 40.7), at the second such refusal within a minute. An RX 6600 XT with 42.8 GB left had a lone 64 MB block refused early
+    // in the Market: another cause, and the first rule had it keep 8 GB of commit free for nothing)
+    const bool short_now = left < (4096ull << 20) && left < limit / 10;
+    static std::atomic<int> told_not{0};
+    if (!short_now) {
+        if (told_not++ < 4)
+            logf("vk: the driver refused %llu MB of VRAM with %d%% of what it allows used, %llu MB left to commit of %llu: not for want "
+                 "of commit, nothing changed", (unsigned long long)(bytes >> 20), pct, (unsigned long long)(left >> 20),
+                 (unsigned long long)(limit >> 20));
+        return;
+    }
+    static std::mutex mu;
+    static std::chrono::steady_clock::time_point last{};
+    {
+        std::lock_guard lk(mu);
+        const auto now = std::chrono::steady_clock::now();
+        const bool second = last != std::chrono::steady_clock::time_point{} && now - last <= std::chrono::seconds(60);
+        last = now;
+        if (!second) return;
+    }
+    const uint64_t want = std::min<uint64_t>(left + (1024ull << 20), 8192ull << 20);
+    uint64_t was = commit_learnt.load();
+    while (want > was && !commit_learnt.compare_exchange_weak(was, want)) {}
+    commit_ask_now = true;
+    static std::atomic<int> told{0};
+    if (want > was && told++ < 8)
+        logf("vk: the driver refused %llu MB of VRAM with %d%% of what it allows used and %llu MB left to commit: the system's memory "
+             "(RAM and page file) is short, not VRAM; the textures leave %llu MB of commit from now on (RX_VK_COMMIT_FREE_MB=<MB>: fixed)",
+             (unsigned long long)(bytes >> 20), pct, (unsigned long long)(left >> 20), (unsigned long long)(want >> 20));
+#else
+    (void)bytes, (void)pct;
+#endif
+}
+namespace {
 uint64_t commit_short(uint64_t frame) {
 #ifdef _WIN32
     // (igpu-fix) 512 MB where Windows grows the page file: with 2048 a ROG Xbox Ally X sat at 1.4 GB left, and its texture budget
@@ -331,7 +386,7 @@ uint64_t commit_short(uint64_t frame) {
     static const uint64_t headroom = (uint64_t)(getenv("RX_VK_COMMIT_FREE_MB") ? std::max(0, atoi(getenv("RX_VK_COMMIT_FREE_MB")))
                                                 : pagefile_grows() ? 512 : 2048) << 20;
     static uint64_t asked = UINT64_MAX;
-    if (asked == UINT64_MAX || frame - asked >= 30) {
+    if (asked == UINT64_MAX || frame - asked >= 30 || commit_ask_now.exchange(false)) {
         asked = frame;
         MEMORYSTATUSEX ms{};
         ms.dwLength = sizeof ms;
@@ -343,7 +398,8 @@ uint64_t commit_short(uint64_t frame) {
             if (pagefile_max_mb && most > ms.ullTotalPageFile) commit_left_bytes += most - ms.ullTotalPageFile;
         }
     }
-    return headroom && commit_left_bytes < headroom ? headroom - commit_left_bytes : 0;
+    const uint64_t room = headroom ? std::max(headroom, commit_learnt.load(std::memory_order_relaxed)) : 0;
+    return room && commit_left_bytes < room ? room - commit_left_bytes : 0;
 #else
     (void)frame;
     return 0;
