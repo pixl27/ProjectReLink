@@ -480,9 +480,22 @@ const char* tx_robust(int v) {
     static const char* t[] = {"Auto", "Off", "On"};
     return (unsigned)v < 3 ? t[v] : t[0];
 }
+// (relink, issue 154) Medium (10GB) came after the others: it is saved as 6, so a quality_preset saved before keeps its meaning,
+// and the row shows it between Balanced (8GB) and High (12GB) (kPresetOrder)
 const char* tx_preset(int v) {
-    static const char* t[] = {"Custom", "Minimum (4GB)", "Low (6GB)", "Balanced (8GB)", "High (12GB)", "Ultra (16GB+)"};
-    return t[std::min(std::max(v, 0), 5)];
+    static const char* t[] = {"Custom", "Minimum (4GB)", "Low (6GB)", "Balanced (8GB)", "High (12GB)", "Ultra (16GB+)",
+                              "Medium (10GB)"};
+    return t[std::min(std::max(v, 0), 6)];
+}
+/// The Quality preset row's values in the order its arrows step through them, smallest card first
+constexpr int kPresetOrder[] = {0, 1, 2, 3, 6, 4, 5};
+/// The preset after p in the row's order (dir: 1 the next, -1 the one before; it wraps)
+int step_preset(int p, int dir) {
+    constexpr int n = (int)(sizeof kPresetOrder / sizeof kPresetOrder[0]);
+    int i = 0;
+    while (i < n && kPresetOrder[i] != p) i++;
+    if (i == n) i = 0;
+    return kPresetOrder[((i + (dir < 0 ? -1 : 1)) % n + n) % n];
 }
 void sync_preset_budgets(int p) {
     switch (p) {
@@ -491,6 +504,7 @@ void sync_preset_budgets(int p) {
     case 3: opts.vram_mb = 4800;  opts.mirror_mb = 1024; break;
     case 4: opts.vram_mb = 7500;  opts.mirror_mb = 2048; break;
     case 5: opts.vram_mb = 11000; opts.mirror_mb = 3072; break;
+    case 6: opts.vram_mb = 6000;  opts.mirror_mb = 1536; break;   // (Medium (10GB): between 8 and 12)
     default: opts.vram_mb = 0;    opts.mirror_mb = 0;    break;
     }
 }
@@ -516,6 +530,10 @@ void apply_preset(int p) {
         opts.resolution = 1; opts.upscale = 2; opts.sharpness = 40;
         opts.framegen = 3;   opts.pace = 1;    opts.realtime = 1; opts.handheld = 0;
         break;
+    case 6: // Medium (10GB VRAM): Balanced's resolution with High's Lanczos and sharpness
+        opts.resolution = 1; opts.upscale = 2; opts.sharpness = 30;
+        opts.framegen = 2;   opts.pace = 1;    opts.realtime = 1; opts.handheld = 0;
+        break;
     default:
         break;
     }
@@ -529,7 +547,9 @@ MENU_HINTS(hn_preset, 0, "Each row as you set it. Changing most rows yourself co
            "Resolution 75% (with DLSS its nearest mode), Lanczos, Sharpness 35% (the game's own upscaler), 2x frames, Handheld profile.",
            "Resolution 100% (with DLSS its nearest mode), Catmull-Rom, Sharpness 25% (the game's own upscaler), 2x frames.",
            "Resolution 100% (with DLSS its nearest mode), Lanczos, Sharpness 30% (the game's own upscaler), 2x frames.",
-           "Resolution 100% (with DLSS its nearest mode), Lanczos, Sharpness 40% (the game's own upscaler), 3x frames.")
+           "Resolution 100% (with DLSS its nearest mode), Lanczos, Sharpness 40% (the game's own upscaler), 3x frames.",
+           "Resolution 100% (with DLSS its nearest mode), Lanczos, Sharpness 30% (the game's own upscaler), 2x frames, "
+           "memory limits between the 8GB and 12GB presets'.")
 MENU_HINTS(hn_gpu, 0, "The best dedicated GPU.")
 /// Frame generation: how many frames are made for each of the game's
 const char* hn_framegen(int v, int variant) {
@@ -667,7 +687,7 @@ MENU_HINTS(hn_hdr, 0, "SDR, as before.",
 
 Row rows[] = {
     // Graphics (the DLSS model only in a build with DLSS: row_shown)
-    {TAB_GRAPHICS, "Quality preset", &opts.preset, 0, 5, 1, tx_preset,
+    {TAB_GRAPHICS, "Quality preset", &opts.preset, 0, 6, 1, tx_preset,
      "Sets the scaling rows, frame generation and memory limits for a GPU with that much memory. The Upscaler stays yours.",
      hn_preset},
     {TAB_GRAPHICS, "Fullscreen", &opts.fullscreen, 0, 1, 1, tx_onoff,
@@ -1195,8 +1215,8 @@ void set_row(Row& r, int v, int dir, bool keep = true) {
         if (v < 0) v = 2;
         *r.value = v;
         apply_pad_layout(*r.value);
-    } else if (r.value == &opts.preset) {
-        *r.value = v > r.hi ? r.lo : v < r.lo ? r.hi : v;
+    } else if (r.value == &opts.preset) {   // (by kPresetOrder: Medium (10GB), saved as 6, between 8GB and 12GB)
+        *r.value = step_preset(*r.value, dir);
         apply_preset(*r.value);
     } else {
         *r.value = v > r.hi ? r.lo : v < r.lo ? r.hi : v;
