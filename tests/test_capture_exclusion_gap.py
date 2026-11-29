@@ -26,8 +26,7 @@ def main():
 std::mutex cap_excl_mu;
 std::vector<std::pair<uint64_t, uint64_t>> cap_excl;
 uint64_t cap_excl_generation = 0;
-const char* gap_env(const char*) { return "1"; }
-#define getenv gap_env
+bool env_on(const char*) { return true; }
 ''' + helpers + memo + r'''
 int main() {
     for (uint64_t generation = 0; generation < 4; ++generation) {

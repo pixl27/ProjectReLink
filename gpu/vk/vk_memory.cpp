@@ -2120,10 +2120,7 @@ void cap_born_take(std::vector<std::pair<uint64_t, uint64_t>>& out) {
 // Based on Triforce's exclusion-gap memo. This only serves the diagnostic
 // lookup. Invalidate all per-thread gaps whenever the exclusion list changes.
 bool cap_excl_diagnostic_hit(uint64_t lo, uint64_t hi) {
-    static const bool enabled = [] {
-        const char* value = getenv("RX_VK_CAP_EXCL_GAP");
-        return value && std::strcmp(value, "1") == 0;
-    }();
+    static const bool enabled = env_on("RX_VK_CAP_EXCL_GAP");
     if (!enabled || hi <= lo) return cap_excl_hit(lo, hi);
 
     struct GapMemo {
