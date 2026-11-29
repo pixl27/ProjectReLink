@@ -77,6 +77,7 @@
 #include "cloth/cloth_verlet.h"
 #include "cloth/cloth_why.h"   /* (the declines' reasons; the link, bend link and tether headers brought it before) */
 #include <inttypes.h>
+#include <cpuid.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,11 +132,19 @@ static int cloth_mode_now = -1;
 // No dynamically installed sites in Red Tunic.   /* (check mode: the first way-out site hos_site_set did not find, and how many) */
 
 /* Off by default. Use check to compare against the original lift. */
+static int cloth_cpu_supported(void) {
+    unsigned eax, ebx, ecx, edx;
+    if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx) ||
+        (ecx & (bit_FMA | bit_AVX | bit_OSXSAVE)) != (bit_FMA | bit_AVX | bit_OSXSAVE))
+        return 0;
+    unsigned enabled, high;
+    __asm__ volatile("xgetbv" : "=a"(enabled), "=d"(high) : "c"(0));
+    return (enabled & 6) == 6 && __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) && (ebx & bit_AVX2);
+}
+
 static int cloth_mode_read(void) {
     const char *v = getenv("HOS_NATIVE_CLOTH");
-    if (!env_on("HOS_NATIVE_CLOTH")) return CLOTH_OFF;
-    __builtin_cpu_init();
-    if (!__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("fma")) return CLOTH_OFF;
+    if (!env_on("HOS_NATIVE_CLOTH") || !cloth_cpu_supported()) return CLOTH_OFF;
     return strcmp(v, "check") == 0 ? CLOTH_CHECK : CLOTH_ON;
 }
 
