@@ -183,6 +183,7 @@ def main():
         print("ADR / ADRP+ADD code addresses outside the %d unwind-covered functions: %d, %d of them new entries" % (
             len(spans), len(refs), len(new)))
     L = a64_lift.Lifter(img)
+    L.before = {}
     if a.standalone:   # (hookshot) the host's memcpy, memset, ... first, the SDK's own kept behind them (nx2/entry_hooks.py)
         entry_hooks.add(L, img)
     if a.standalone:   # (hookshot) widescreen and ultrawide: C after a few of the game's instructions
@@ -199,6 +200,9 @@ def main():
         import oot_jitter   # (the temporal upscalers' camera jitter, DLSS's and FSR 3.1's: none unless one runs, host/rx_backend.c)
         oot_jitter.install(L, img)
     discover.discover(L, img_dir, chunks.file_jobs(), max_insns=a.max_func)
+    if a.standalone:
+        import oot_native_cloth
+        oot_native_cloth.install(L, img, next((m["build_id"] for m in meta["modules"] if m["name"] == "main"), ""))
     if a64_lift.local_regs() or a64_lift.local_flags():   # (C spliced after an instruction reads and writes the context)
         print("locals: %d functions with spliced code kept in the context" % local_regs.keep_spliced(L))
         print("locals: %d functions entered above their first block kept in the context" % local_regs.keep_entered_below(L))

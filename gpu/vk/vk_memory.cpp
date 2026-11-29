@@ -6694,12 +6694,33 @@ BufferRef gpu_buffer_bind(uint64_t gpu, uint64_t size, bool written) {
     // lookup under the lock was ~8% of the replay's time in a race); the rest under it, as below)
     const bool par = par_active.load(std::memory_order_relaxed);
     TlPool& tl = tl_pools[(guest >> 16) & 1023];
-    if (!written && tl.p && tl.gen == pools_gen.load(std::memory_order_relaxed) && guest >= tl.p->lo &&
+    const uint64_t pool_generation = pools_gen.load(std::memory_order_relaxed);
+    if (!written && tl.p && tl.gen == pool_generation && guest >= tl.p->lo &&
         guest <= tl.p->hi && size <= tl.p->hi - guest) {   // (hookshot: no wrap-around for a huge size, as pool_of)
         Pool* p = tl.p;
         const uint64_t off = guest - p->lo;
         if (p->last_value < mem_rec_value) p->last_value = mem_rec_value;
         __atomic_fetch_add(&p->heat, Pool::heat_of(size), __ATOMIC_RELAXED);   // (hookshot: mirrors_by_heat)
+        // Adapted from Triforce's bind-span memo. This branch keeps the
+        // existing page's pool choice and its heat and lifetime accounting.
+        // Sparse and parallel bindings retain their normal path.
+        static const int span_mode = [] {
+            const char* value = getenv("RX_VK_BIND_SPAN");
+            return value && std::strcmp(value, "check") == 0 ? 2 : int(env_on("RX_VK_BIND_SPAN"));
+        }();
+        struct MirrorSpan {
+            const Pool* pool = nullptr;
+            uint64_t generation = 0, epoch = 0, segment = 0, recording = 0;
+            VkBuffer buffer = VK_NULL_HANDLE;
+        };
+        static thread_local MirrorSpan span;
+        const bool span_eligible = span_mode && size && !par && !p->sparse && mirror_upload && mirror_on();
+        const uint64_t segment = span_eligible ? texture_segment() : 0;
+        const bool span_hit = span_eligible && span.pool == p && span.generation == pool_generation &&
+                              span.epoch == mirror_epoch && span.segment == segment && span.recording == mem_rec_value &&
+                              p->mstate == Pool::MIRROR_ON && p->mirror == span.buffer &&
+                              p->synced_epoch == mirror_epoch && p->sync_seg <= segment;
+        if (span_hit && span_mode == 1) return remember({span.buffer, off, size, 0});
         if (!mirror_on() || !mirror_upload || p->mstate == Pool::MIRROR_WANTED ||
             (p->mstate == Pool::MIRROR_REFUSED && (!p->mirror_retry_epoch || mirror_epoch < p->mirror_retry_epoch))) {
             note_in_place_read(!mirror_upload);
@@ -6708,6 +6729,14 @@ BufferRef gpu_buffer_bind(uint64_t gpu, uint64_t size, bool written) {
         if (p->mstate == Pool::MIRROR_ON && p->synced_epoch == mirror_epoch && p->sync_seg <= texture_segment() &&
             sparse_has(*p, off, size)) {   // (a sparse mirror's block with no memory: under the lock, below)
             sparse_touch(*p, off, size);
+            if (span_hit && span_mode == 2) {
+                static thread_local uint64_t checked = 0;
+                if (++checked == 1 || checked % 65536 == 0)
+                    logf("vk: bind span check: %llu dense mirror bindings matched on this thread",
+                         (unsigned long long)checked);
+            }
+            if (span_eligible)
+                span = {p, pool_generation, mirror_epoch, segment, mem_rec_value, p->mirror};
             return remember({p->mirror, off, size, 0});
         }
     }
