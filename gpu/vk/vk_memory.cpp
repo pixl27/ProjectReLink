@@ -1764,6 +1764,7 @@ int cap_only_gpu() {
 std::vector<std::pair<uint64_t, uint64_t>> all_pool_ranges;   // (every game pool below 1 TB, merged; cap_ranges_mu)
 std::mutex cap_excl_mu;
 std::vector<std::pair<uint64_t, uint64_t>> cap_excl;          // (the import ranges outside every pool and texture storage)
+uint64_t cap_excl_generation = 0;                          // guarded by cap_excl_mu
 std::atomic<int64_t> st_excl_pages{0}, st_excl_reads{0}, st_cap_pages{0}, st_cap_presents{0}, st_cap_takes{0};
 std::vector<std::pair<uint64_t, uint64_t>> ranges_merged(std::vector<std::pair<uint64_t, uint64_t>> v) {
     std::sort(v.begin(), v.end());
@@ -2063,6 +2064,7 @@ std::vector<std::pair<uint64_t, uint64_t>> capture_union_locked() {
         {
             std::lock_guard lk(cap_excl_mu);
             cap_excl.swap(excl);
+            ++cap_excl_generation;
         }
         if (cap_only_gpu() == 1) imp = ranges_clip(imp, gpu, true);
     }
@@ -2102,6 +2104,7 @@ void cap_pool_born_now(uint64_t gpu, uint64_t size) {
         std::lock_guard lk(cap_ranges_mu);
         std::lock_guard ek(cap_excl_mu);
         cap_pool_born(all_pool_ranges, cap_excl, gpu, gpu + size);
+        ++cap_excl_generation;
         cap_ranges_ver++;
     }
     if (cap_only_gpu() == 1) {
@@ -2114,12 +2117,43 @@ void cap_born_take(std::vector<std::pair<uint64_t, uint64_t>>& out) {
     out.swap(born_stamp);
     born_stamp.clear();
 }
+// Based on Triforce's exclusion-gap memo. This only serves the diagnostic
+// lookup. Invalidate all per-thread gaps whenever the exclusion list changes.
+bool cap_excl_diagnostic_hit(uint64_t lo, uint64_t hi) {
+    static const bool enabled = [] {
+        const char* value = getenv("RX_VK_CAP_EXCL_GAP");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    if (!enabled || hi <= lo) return cap_excl_hit(lo, hi);
+
+    struct GapMemo {
+        uint64_t generation = 0;
+        std::array<std::pair<uint64_t, uint64_t>, 8> gaps{};
+        size_t next = 0;
+    };
+    static thread_local GapMemo memo;
+    std::lock_guard lk(cap_excl_mu);
+    if (memo.generation != cap_excl_generation) {
+        memo = {};
+        memo.generation = cap_excl_generation;
+    }
+    for (const auto& gap : memo.gaps)
+        if (gap.first <= lo && hi <= gap.second) return false;
+    const auto it = std::upper_bound(cap_excl.begin(), cap_excl.end(), std::make_pair(lo, ~uint64_t(0)));
+    const uint64_t gap_start = it == cap_excl.begin() ? 0 : std::prev(it)->second;
+    const uint64_t gap_end = it == cap_excl.end() ? ~uint64_t(0) : it->first;
+    if (lo < gap_start || hi > gap_end) return true;
+    memo.gaps[memo.next] = {gap_start, gap_end};
+    memo.next = (memo.next + 1) % memo.gaps.size();
+    return false;
+}
+
 /// (RX_VK_CAP_ONLY_GPU) a replay read or a buffer binding of [gpu, gpu + n): counted, and the first 20 logged, when it reaches
 /// into the left-out ranges
 void cap_excl_note(uint64_t gpu, uint64_t n, const char* who, const void* caller = nullptr) {
     if (!n) return;
     const uint64_t g = gpu < (1ull << 40) ? gpu : host->gpu_guest(gpu);
-    if (!g || !cap_excl_hit(g, g + n)) return;
+    if (!g || !cap_excl_diagnostic_hit(g, g + n)) return;
     const int64_t k = st_excl_reads.fetch_add(1, std::memory_order_relaxed);
     // (2026-11-14) the first 40 in full, and then one in 1000: the left-out range met, the game's pool there now (the host's live
     // list, the back end's record: flags, when it was made), and whether the binding runs past its pool's end

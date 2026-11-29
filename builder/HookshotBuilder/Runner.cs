@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 
 namespace HookshotBuilder;
 
@@ -87,7 +88,7 @@ sealed class Runner
     readonly string? ffxSdk;
     Process? process;
     string? error;
-    bool cancelled;
+    volatile bool cancelled;
 
     public event Action<string>? Line;
     public event Action<string?>? Finished;
@@ -117,6 +118,8 @@ sealed class Runner
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
         si.Environment["PYTHONIOENCODING"] = "utf-8";
         BuildWorkers.Apply(si, workers);
@@ -153,8 +156,14 @@ sealed class Runner
         {
             try
             {
+                if (cancelled)
+                {
+                    Finished?.Invoke("cancelled");
+                    return;
+                }
                 using var p = Process.Start(Info(tools, args, workers, ngxSdk, memoryGb, ffxSdk))!;
-                process = p;
+                Volatile.Write(ref process, p);
+                if (cancelled) Stop(p);
                 p.ErrorDataReceived += (_, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
                 p.BeginErrorReadLine();
                 // (normal priority, the read, the lift and the compilers with it: below normal, Windows kept the one-process steps
@@ -169,11 +178,16 @@ sealed class Runner
                     Line?.Invoke(line);
                 }
                 p.WaitForExit();
-                Finished?.Invoke(cancelled ? "cancelled" : p.ExitCode == 0 ? null : error ?? "The build tools stopped without saying why. See the details.");
+                Finished?.Invoke(cancelled ? "cancelled" : p.ExitCode == 0 ? null : error ?? $"The build tools stopped (exit code {p.ExitCode}). See the details.");
             }
             catch (Exception e)
             {
-                Finished?.Invoke(tools.OwnPythonMissing ? Tools.OwnPythonMissingText : "The build tools could not start: " + e.Message);
+                if (cancelled) Finished?.Invoke("cancelled");
+                else Finished?.Invoke(tools.OwnPythonMissing ? Tools.OwnPythonMissingText : "The build tools failed: " + e.Message);
+            }
+            finally
+            {
+                Volatile.Write(ref process, null);
             }
         });
     }
@@ -181,7 +195,12 @@ sealed class Runner
     public void Cancel()
     {
         cancelled = true;
-        try { process?.Kill(entireProcessTree: true); } catch (Exception) { }
+        Stop(Volatile.Read(ref process));
+    }
+
+    static void Stop(Process? child)
+    {
+        try { child?.Kill(entireProcessTree: true); } catch (Exception) { }
     }
 
     /// Is this the supported game and version? The answer in plain words.
@@ -203,7 +222,7 @@ sealed class Runner
             }
             await p.WaitForExitAsync();
             // (a step that stopped before it could say why: the reason is on stderr, which used to be dropped here)
-            if (!answered)
+            if (!answered || (result.Item1 && p.ExitCode != 0))
             {
                 if (lastError != null && lastError.Contains("Microsoft Store", StringComparison.OrdinalIgnoreCase))
                     return (false, "Python 3 was not found: the 'python' command on this PC is the Microsoft Store shortcut, which only opens " +

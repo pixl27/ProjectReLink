@@ -52,13 +52,16 @@ sealed record BuildRecord(string Version, Tools Tools, string? Work, bool Fsr)
             catch (Exception ex) { return (null, "This game's build record could not be read: " + ex.Message); }
         }
         // (no record: the installed Builder's tools of this very version, where the Builder keeps each version it set up)
-        if (version != null)
+        if (version != null && version.Length > 1 && version[0] == 'v' &&
+            version.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'))
         {
-            var tools = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HookshotBuilder",
-                                     "versions", version, "HookshotBuilder", "tools");
-            var py = Path.Combine(tools, "python", "python.exe");
-            if (File.Exists(Path.Combine(tools, "nx2", "make_game.py")) && File.Exists(py))
-                return (new BuildRecord(version, new Tools(tools, py), null, File.Exists(Path.Combine(game, ".hookshot_fsr"))), null);
+            foreach (var channel in new[] { "versions", "builders" })
+            {
+                var tools = Path.Combine(BuilderHome.Base, channel, version, "HookshotBuilder", "tools");
+                var py = Path.Combine(tools, "python", "python.exe");
+                if (File.Exists(Path.Combine(tools, "nx2", "make_game.py")) && File.Exists(py))
+                    return (new BuildRecord(version, new Tools(tools, py), null, File.Exists(Path.Combine(game, ".hookshot_fsr"))), null);
+            }
         }
         return (null, $"This game ({version ?? "its version not known"}) was built before games kept a record of their build, and its " +
                       "build tools are not on this PC. Build it once more with the Hookshot Builder, then Rebuild works from here.");
