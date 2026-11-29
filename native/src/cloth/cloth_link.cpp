@@ -10,7 +10,7 @@
 #include <smmintrin.h>
 #endif
 
-#if defined(__clang__) && !defined(_MSC_VER)
+#if defined(__clang__)
 #pragma clang fp contract(off)
 #elif defined(__GNUC__)
 #pragma GCC optimize("fp-contract=off")
@@ -88,9 +88,9 @@ static inline int acc_ok(__m128i mn, __m128i mx, __m128i lo, __m128i hi) {
 /* Lane w outside the trivial fast case. preserve_all keeps the hot loop's xmm live
    without spills at the call. Returns flags; *mode is 1 to canon the host lane, 2 to
    splice *wA / *wB in. */
-#if defined(__clang__)
+#if defined(__clang__) && !defined(_MSC_VER)
 __attribute__((preserve_all, noinline, cold))
-#elif defined(__GNUC__)
+#elif defined(__clang__) || defined(__GNUC__)
 __attribute__((noinline, cold))
 #endif
 static uint32_t lane_w_slow(uint8_t *slot_a, uint8_t *slot_b, uint32_t a, uint32_t b, uint32_t aw, uint32_t bw,
