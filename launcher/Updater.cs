@@ -42,9 +42,22 @@ static class Updater
 
     /// The latest release's tag, quietly (null: GitHub did not answer, or there is no release yet); a few tries, 20 s at most.
     /// (RELINK_LATEST_TAG=<tag> or none: no network, for tests)
+    /// (relink, 0.7.9.5: asked again after 10 minutes at most, or taken from the version list asked as recently: Home asks after
+    /// every game, and GitHub answers 60 questions an hour a PC)
     public static async Task<string?> LatestTag()
     {
         if (Environment.GetEnvironmentVariable("RELINK_LATEST_TAG") is { Length: > 0 } fake) return fake == "none" ? null : fake;
+        if (lastLatest is { } was && DateTime.UtcNow - was.At < TimeSpan.FromMinutes(10)) return was.Tag;
+        if (Releases.KeptLatest(TimeSpan.FromMinutes(10)) is { } listed) return listed;
+        var tag = await AskLatest();
+        if (tag != null) lastLatest = (tag, DateTime.UtcNow);
+        return tag;
+    }
+
+    static (string Tag, DateTime At)? lastLatest;
+
+    static async Task<string?> AskLatest()
+    {
         using var http = Client(TimeSpan.FromSeconds(8));
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -160,6 +173,7 @@ static class Updater
             w.Note(L($"Téléchargement de la mise à jour {newTag}", $"Downloading the update for {newTag}"));
             var setup = Path.Combine(cache, SetupAsset);
             await DownloadWithRetries(w, http, setupUrl, setupApiUrl, setup, setupSize, token, w.DownloadProgress);
+            await KeepBeforeUpdate(w, folder);
             var si = new ProcessStartInfo(setup) { UseShellExecute = false, WorkingDirectory = cache };
             foreach (var arg in new[] { "--update", folder, "--tag", newTag, "--fetched" }) si.ArgumentList.Add(arg);
             Process.Start(si);
@@ -173,6 +187,50 @@ static class Updater
         {
             w.DownloadFailed(e.Message + L(" Votre jeu n'a pas changé.", " Your game folder is unchanged."));
         }
+    }
+
+    /// (relink, 0.7.9.5) A release the player chose in the list, newer or older: the setup installs its launcher (only the parts
+    /// that changed) and starts it; with a game folder, that launcher builds the folder again for it (--update folder --tag t
+    /// --fetched, as an update). The setup for a newer release is that release's own; for an older one, this version's (beside
+    /// this app: an older setup may not know --tag), else the latest's. The game and this launcher are kept first (PreviousBuild)
+    public static async Task InstallTag(MainWindow w, string? folder, string tag)
+    {
+        var mine = Tools.Find()?.Version;
+        var newer = mine == null || Releases.Compare(tag, mine) > 0;
+        if (folder != null) w.BeginUpdate(folder, tag);
+        var token = w.DownloadToken;
+        using var http = Client(Timeout.InfiniteTimeSpan);
+        var cache = Path.Combine(Storage.Base, "update");
+        Directory.CreateDirectory(cache);
+        var setup = Path.Combine(cache, SetupAsset);
+        var local = Path.Combine(AppContext.BaseDirectory, SetupAsset);
+        if (!newer && File.Exists(local)) File.Copy(local, setup, overwrite: true);   // (run from outside the version folder the setup prunes)
+        else
+        {
+            w.Note(L($"Téléchargement de l'installation de {tag}", $"Downloading the setup for {tag}"));
+            var url = newer ? $"{RepoPage}/releases/download/{tag}/{SetupAsset}" : $"{RepoPage}/releases/latest/download/{SetupAsset}";
+            await DownloadWithRetries(w, http, url, null, setup, 0, token, folder != null ? w.DownloadProgress : null);
+        }
+        if (folder != null) await KeepBeforeUpdate(w, folder);
+        var si = new ProcessStartInfo(setup) { UseShellExecute = false, WorkingDirectory = cache };
+        foreach (var arg in folder != null ? new[] { "--update", folder, "--tag", tag, "--fetched" } : new[] { "--tag", tag }) si.ArgumentList.Add(arg);
+        Process.Start(si);
+        Application.Current.Shutdown();
+    }
+
+    /// Before the setup replaces this launcher: the game folder's build kept (PreviousBuild.Keep), and this launcher with it when
+    /// it is the version that built the folder (the setup keeps only the version it installs)
+    static async Task KeepBeforeUpdate(MainWindow w, string folder)
+    {
+        var version = Game.Version(folder);
+        if (version == null || !Game.Installed(folder)) return;
+        w.Note(L($"{version} est gardé pour pouvoir y revenir", $"Keeping {version} to go back to"));
+        await Task.Run(() =>
+        {
+            var why = PreviousBuild.Keep(folder);
+            if (why != null) w.Dispatcher.BeginInvoke(() => w.Note($"{version} not kept: {why}"));
+            if (PreviousBuild.LauncherVersionDir() is { } dir && Path.GetFileName(dir) == version) PreviousBuild.KeepLauncher(dir, Storage.Base);
+        });
     }
 
     static async Task<HttpResponseMessage> GetWithRetries(MainWindow w, HttpClient http, string url, CancellationToken token,

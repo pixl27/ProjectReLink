@@ -68,6 +68,10 @@ start, unless `RX_VK_LEAN_PIPELINES=0` in `relink_env.txt` brings back the older
 
 The launcher says when a new release is out. **Update** downloads only what changed and builds the game again in the same
 folder, from the game files the folder keeps: your `.nup` is not needed again. Saves (`user`), settings and mods are kept.
+**Later** keeps the version you have, and that release is not offered again; the game plays as it is. **Other versions…**
+lists every release, older ones too, and builds the game for the one you pick. Before an update builds the game again,
+the game as it was is kept in the folder's `.relink_previous` (one version, its size said in Options, Game, Version):
+**Go back** puts it back at once, with no build, and the launcher of that version with it.
 
 ### Where the files go
 
@@ -394,6 +398,9 @@ premier démarrage, sauf si `RX_VK_LEAN_PIPELINES=0` dans `relink_env.txt` remet
 
 Le lanceur dit quand une nouvelle version est sortie ; **Update** ne télécharge que ce qui a changé et reconstruit le jeu sur
 place. Les sauvegardes, les réglages et les mods sont conservés.
+**Plus tard** garde la version installée ; **Autres versions…** permet d'en choisir une autre, plus ancienne aussi. Avant une
+mise à jour, le jeu d'avant est gardé dans `.relink_previous` du dossier : **Revenir** le remet en place aussitôt, sans
+reconstruction.
 
 ### Images par seconde mesurées
 

@@ -355,6 +355,17 @@ public partial class MainWindow : Window
                 ShowProblem(L("Des fichiers du compilateur de ReLink ont disparu (clang.exe dans tools\\llvm-mingw\\bin).",
                               "Files of ReLink's own compiler are missing (clang.exe in tools\\llvm-mingw\\bin)."), tools: true);
                 break;
+            case "versions":   // (the list of versions, from RELINK_RELEASES; --pick <tag> chooses one; --install: from the install page)
+                if (Arg("--install") == null) { ShowHome(); CheckLatest(); }
+                shownPicker = MakePicker(Arg("--install") == null && s.Folder != "" ? s.Folder : null);
+                shownPicker.WindowStartupLocation = WindowStartupLocation.Manual;
+                shownPicker.Left = shownPicker.Top = -32000;
+                shownPicker.ShowActivated = false;
+                shownPicker.Show();
+                if (Arg("--pick") is { } pick)
+                    foreach (var r in Within<RadioButton>(shownPicker))
+                        if (Within<TextBlock>(r).FirstOrDefault()?.Text == pick) r.IsChecked = true;
+                break;
             case "playing":
                 ShowHome();
                 ShowPlaying(L("L'écran est à 60 Hz ; il revient à 100 Hz quand vous quittez le jeu.", "The display is at 60 Hz; it goes back to 100 Hz when you leave the game."));
@@ -383,12 +394,15 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             UpdateLayout();
+            var what = shownPicker?.Content as FrameworkElement ?? Root;   // (the list of versions: its own window)
+            what.UpdateLayout();
             var dpi = VisualTreeHelper.GetDpi(this);
-            var bmp = new RenderTargetBitmap((int)(ActualWidth * dpi.DpiScaleX), (int)(ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-            bmp.Render(Root);
+            var bmp = new RenderTargetBitmap((int)(what.ActualWidth * dpi.DpiScaleX), (int)(what.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            bmp.Render(what);
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(bmp));
             using (var f = File.Create(path)) enc.Save(f);
+            shownPicker?.Close();
             Close();
         }, DispatcherPriority.ApplicationIdle);
     }

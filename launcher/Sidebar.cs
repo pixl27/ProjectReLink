@@ -33,6 +33,9 @@ public partial class MainWindow
         Tip(ReportLink, L("Signaler un problème sur GitHub", "Report a problem on GitHub"));
         Tip(ModsBadge, L("Des patchs de code sont à reconstruire ou sans effet : voir Mods.", "Some code patches need a build or have no effect: see Mods."));
         UpdateLink.Content = L("Mettre à jour", "Update");
+        VersionsLink.Content = L("Autres versions…", "Other versions…");
+        Tip(VersionsLink, L("Choisir une autre version, plus récente ou plus ancienne, ou revenir à celle d'avant la dernière mise à jour.",
+                            "Choose another version, newer or older, or go back to the one before the last update."));
     }
 
     static void Tip(FrameworkElement e, string text) => e.ToolTip = new ToolTip { Style = St("Tip"), Content = text };
@@ -102,6 +105,7 @@ public partial class MainWindow
         FolderLink.Visibility = s.Folder != "" && Game.Installed(s.Folder) ? Visibility.Visible : Visibility.Collapsed;
         StepList.Visibility = view is View.Install or View.Build or View.Problem || Browsing ? Visibility.Visible : Visibility.Collapsed;
         HeroPlay.IsEnabled = runner == null && game == null && Game.Installed(s.Folder);
+        if (view != View.Home || Browsing) VersionLinks.Visibility = Visibility.Collapsed;   // (Home's and the install page's: ShowVersion, RefreshMode)
         switch (view)
         {
             case View.Install:
@@ -149,17 +153,30 @@ public partial class MainWindow
         if (version == null)
         {
             Card(L("Version de dev", "Dev build"));   // (built from the sources: no release number)
-            UpdateLink.Visibility = Visibility.Collapsed;
+            UpdateLink.Visibility = VersionLinks.Visibility = Visibility.Collapsed;
+            ShowVersionRow();
             MainNote.Text = next != null ? L($"Dernière version publiée : {next}.", $"Latest release: {next}.") : "";
             return;
         }
         UpdateLink.Visibility = Visibility.Collapsed;
+        // (relink, 0.7.9.5) the other versions, always at hand; Later beside Update (Versions.cs)
+        VersionLinks.Visibility = Visibility.Visible;
+        LaterLink.Visibility = Visibility.Collapsed;
+        ShowVersionRow();
         if (!@checked) { Card(version, L("Non vérifié", "Not checked"), Pill.Grey); return; }
-        if (next == null || next == version) { Card(version, L("À jour", "Up to date"), Pill.Good); return; }
+        if (next == null || Releases.Compare(next, version) <= 0) { Card(version, L("À jour", "Up to date"), Pill.Good); return; }
+        if (Releases.PutOff(next))
+        {
+            Card(version, L($"{next} dispo", $"{next} out"), Pill.Grey);
+            MainNote.Text = L($"Plus tard : vous gardez la {version}.", $"Later: you keep {version}.");
+            return;
+        }
         Card(version, L($"{next} dispo", $"{next} out"), Pill.Gold);
         if (canUpdate)
         {
             UpdateLink.Visibility = Visibility.Visible;
+            LaterLink.Visibility = Visibility.Visible;
+            LaterLink.Content = L("Plus tard", "Later");
             Tip(UpdateLink, L("La mise à jour garde vos sauvegardes, vos réglages et vos mods. Le jeu est reconstruit ; le prochain lancement peut préparer les shaders à nouveau.",
                               "The update keeps your saves, settings and mods. The game is built again; the next start may prepare the shaders again."));
             MainNote.Text = L("Garde vos sauvegardes, réglages et mods.", "Keeps your saves, settings and mods.");

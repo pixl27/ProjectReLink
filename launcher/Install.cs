@@ -223,16 +223,22 @@ public partial class MainWindow
     {
         if (view != View.Install || updating || runner != null) return;
         var mine = Tools.Find()?.Version;
-        launcherIsOld = latestTag != null && mine != null && mine != latestTag;
+        // (relink, 0.7.9.5: a choice, not a must: Later installs with this version, and is not asked again for that release)
+        var newer = latestTag != null && mine != null && Releases.Compare(latestTag, mine) > 0;
+        launcherIsOld = newer && !Releases.PutOff(latestTag!);
+        VersionLinks.Visibility = mine != null ? Visibility.Visible : Visibility.Collapsed;
+        LaterLink.Visibility = launcherIsOld ? Visibility.Visible : Visibility.Collapsed;
         if (launcherIsOld)
         {
             MainButtonText.Text = L("Mettre ReLink à jour", "Update ReLink");
             MainButton.IsEnabled = true;
             Card(L("Installation", "Install"), L($"{latestTag} dispo", $"{latestTag} out"), Pill.Gold);
-            MainNote.Text = L("Mettez ReLink à jour avant d'installer.", "Update ReLink before installing.");
+            MainNote.Text = L($"Mettez ReLink à jour avant d'installer, ou installez avec la {mine} : Plus tard.", $"Update ReLink before installing, or install with {mine}: Later.");
+            LaterLink.Content = L($"Plus tard : installer la {mine}", $"Later: install {mine}");
             return;
         }
-        Card(L("Installation", "Install"));
+        if (newer) Card(L("Installation", "Install"), L($"{latestTag} dispo", $"{latestTag} out"), Pill.Grey);
+        else Card(L("Installation", "Install"));
         MainButtonText.Text = Game.Installed(outPath) ? L("Réinstaller", "Install again") : L("Installer", "Install");
         MainButton.IsEnabled = SourceReady && outPath.Length > 2 && Tools.Find() != null;
         MainNote.Text = Tools.Find() == null ? L("Les outils de ReLink manquent.", "ReLink's build tools are missing.")
@@ -845,10 +851,17 @@ public partial class MainWindow
     }
 
     /// The new tools are here: the folder built again with them (only what changed is compiled)
-    internal void UpdateBuild(Tools tools, string folder)
+    internal async void UpdateBuild(Tools tools, string folder)
     {
         download = null;
         rows.GetValueOrDefault("download")?.Small(L("Outils vérifiés", "Build tools checked"));
+        // (relink, 0.7.9.5) the game as it is kept before it is built again for another version, to go back to at once
+        // (PreviousBuild.cs; the launcher before this one kept it too, when it knew how)
+        if (Game.Version(folder) is { } was && was != tools.Version && Game.Installed(folder))
+        {
+            var why = await Task.Run(() => PreviousBuild.Keep(folder));
+            AddLog(why == null ? $"{was} kept in {PreviousBuild.DirName} to go back to" : $"{was} not kept: {why}");
+        }
         Run(tools, new List<string> { "--update", folder }, keepRows: true);
     }
 }
