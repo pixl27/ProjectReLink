@@ -870,7 +870,7 @@ def key_glyphs(keys, advances, default_w, nominal_w, gsubr_count):
             cur = (end[part][0] + dx, end[part][1] + dy)
             contours += transform(part_contours(part), lambda q, dx=dx, dy=dy: (q[0] + dx, q[1] + dy))
         box = bbox(contours)
-        extra.append((f"kb.{i}", bytes(out + b"\x0e")))
+        extra.append((None, bytes(out + b"\x0e")))   # (a standard name: some 7 bytes a key fewer)
         metrics.append((adv, round(box[0])))
         boxes.append(box)
     return extra, metrics, boxes, gsubrs
@@ -1093,8 +1093,9 @@ def gsubr_count(cff):
 
 
 def rebuild_cff(cff, keep, extra, gsubrs_extra=()):
-    """the CFF with glyphs 0..keep-1 as they are and then the (name, charstring) of extra, and gsubrs_extra after its
-    global subroutines; returns (bytes, width info)"""
+    """the CFF with glyphs 0..keep-1 as they are and then the (name, charstring) of extra (a name None: one of CFF's
+    standard names that no glyph of the font has, which costs no string), and gsubrs_extra after its global
+    subroutines; returns (bytes, width info)"""
     hdr = cff[2]
     names, o = read_index(cff, hdr)
     tops, o = read_index(cff, o)
@@ -1145,7 +1146,15 @@ def rebuild_cff(cff, keep, extra, gsubrs_extra=()):
     new_sids = [keep_sid(s) for s in sids[:keep]]   # (first: the kept glyphs keep their names' numbers)
     top = [(op, [keep_sid(v) for v in vs] if op in SID_OPS else vs) for op, vs in top]
     known = set(new_strings)
+    taken = set(sids)
+    free = (sid for sid in range(1, 391) if sid not in taken)   # (standard names no glyph of the font has)
     for name, _ in extra:
+        if name is None:              # (a standard name: nothing added to the strings)
+            sid = next(free, None)
+            if sid is None:
+                raise Unfit("no standard glyph name left")
+            new_sids.append(sid)
+            continue
         if name.encode() in known:
             raise Unfit(f"a glyph named {name} already")
         new_sids.append(391 + len(new_strings))
@@ -1428,6 +1437,12 @@ def same_layout(a, b):
     return (a["slots"], a["cmap"], a["head"], a["switch"]) == (b["slots"], b["cmap"], b["head"], b["switch"])
 
 
+def same_head(a, b):
+    """two families' fonts have head and the game's own glyphs at the same places (the cmap and the slots may move: the
+    keyboard's font has another number of glyphs, and so another hmtx, which the game's font has before its cmap)"""
+    return (a["head"], a["switch"]) == (b["head"], b["switch"])
+
+
 def build_keyboard(orig, layout):
     """the keyboard's font with as many of KEYS as fit, most wanted first, and its info; raises Unfit when not even
     ReLink's default keys fit, or when its layout differs from layout (another family's info)"""
@@ -1445,16 +1460,16 @@ def build_keyboard(orig, layout):
     if best is None:
         raise Unfit(f"not even ReLink's {need} default keys fit in the game's {len(orig)} bytes")
     n, font, info = best
-    if not same_layout(info, layout):
-        raise Unfit("its layout differs from the pads' fonts")
+    if not same_head(info, layout):
+        raise Unfit("its head table or the game's glyphs are not where the pads' fonts have them")
     return font, info, n
 
 
 def write_sidecar(path, orig, infos, wrap, fonts):
     """prompts.txt"""
     first = infos[FAMILIES[0]]
-    for fam in list(infos)[1:]:       # (the same font but its outlines: the same places in every file)
-        if not same_layout(infos[fam], first):
+    for fam in list(infos)[1:]:       # (the same font but its outlines: the same places in every pad family's file)
+        if not (same_layout if fam in FAMILIES else same_head)(infos[fam], first):
             raise Unfit("the families' fonts differ in layout")
     lines = [
         "# Button prompt fonts made by nx2/button_glyphs.py from the game's own Font2/Scalable/External font:",
@@ -1466,6 +1481,8 @@ def write_sidecar(path, orig, infos, wrap, fonts):
         "# label <family> <position> <glyph id>: the glyph of that family's button at that pad position.",
         "# key keyboard <key code> <glyph id>: the keyboard's glyph of that key (a Windows key code, a mouse button's",
         "# too); a key without a record has none, and a Switch button bound to it keeps its own glyph.",
+        "# family_slot <family> <code point> <offset>, family_cmap <family> <offset> <length> <checksum offset>: that",
+        "# family's own slot and cmap records, in place of slot and cmap (its font has its cmap elsewhere).",
         "# switch <code point> <glyph id>: the game's own glyph for that Switch button, still in both fonts.",
         "# cmap <offset> <length> <checksum offset>: the cmap table, and where the table directory holds its checksum.",
         "# head <offset>: head.checkSumAdjustment, 0xB1B0AFBA minus the file's checksum (taken with it at zero).",
@@ -1482,6 +1499,10 @@ def write_sidecar(path, orig, infos, wrap, fonts):
         lines += [f"key {KEYBOARD} {code} {g}" for code, g in sorted(infos[KEYBOARD]["labels"].items())]
     lines += [f"switch {cp:04X} {first['switch'][name]}" for name, cp, _ in SWITCH]
     lines += ["cmap %d %d %d" % first["cmap"], f"head {first['head']}"]
+    for fam, info in infos.items():
+        if not same_layout(info, first):
+            lines += [f"family_slot {fam} {cp:04X} {info['slots'][cp]}" for _, cp, _ in SWITCH]
+            lines += ["family_cmap %s %d %d %d" % ((fam,) + info["cmap"])]
     lines += ["wrapper %s %s %d %s" % (wrap["magic"].hex(), wrap["key"].hex(), wrap["length"],
                                        wrap["after"].hex() if wrap["after"] else "-")]
     lines += ["font %s %016x" % (fam, fnv1a64(fonts[fam])) for fam in infos]

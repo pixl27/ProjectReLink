@@ -6,7 +6,8 @@ hand, without the game: a Python with fontTools and Pillow, and zstandard for th
 The game's External font is not needed: the script makes a stand-in with fontTools, shaped as the game's is where
 button_glyphs.py cares (CFF with a charset of its own and a global subroutine an original glyph calls, the Switch buttons'
 code points with their classes' advances, a Windows format 4 cmap and a Macintosh one, unmapped glyphs after the last
-mapped one that make room), wrapped as the game's file. From it button_glyphs.make_fonts makes the three fonts, and the
+mapped one that make room, its tables in the game's order: hmtx before cmap, so the keyboard's font, with more glyphs,
+has its cmap elsewhere and its own family_slot and family_cmap records), wrapped as the game's file. From it button_glyphs.make_fonts makes the three fonts, and the
 test checks with readers of its own (those of nx2/test_button_glyphs.py, and fontTools for the subroutines):
   - keyboard.otf: as long as the original, checksums, the font record's hash, every code point but the twelve keeps its
     glyph and advance and renders as before (the original's own subroutine still called right), the twelve as ReLink's
@@ -57,9 +58,34 @@ def check(ok, what):
 
 # --- the stand-in font -------------------------------------------------------------------------------------------------
 
-def stand_in(room):
-    """a CFF font shaped as the game's External, with room unmapped glyphs at its end (each ~110 bytes), wrapped as the
-    game's file: (the file, the font)"""
+# the game's External has its tables in this order in the file: hmtx before cmap, so a font with another number of
+# glyphs (the keyboard's) has its cmap and slots elsewhere than the pads' fonts
+GAME_ORDER = ("head", "hhea", "maxp", "OS/2", "hmtx", "cmap", "CFF ", "name", "post")
+
+
+def reorder(font, order):
+    """the sfnt with its tables in the file in that order (the directory as it is), head's checkSumAdjustment again"""
+    dirs = {t: (o, ln) for t, _, o, ln in bg.tables(font)}
+    out = bytearray(font[:12 + 16 * len(dirs)])
+    at = {}
+    for tag in list(order) + [t for t in dirs if t not in order]:
+        out += b"\0" * (-len(out) % 4)
+        at[tag] = len(out)
+        o, ln = dirs[tag]
+        out += font[o:o + ln]
+    out += b"\0" * (-len(out) % 4)
+    for i in range(len(dirs)):
+        tag = out[12 + 16 * i:16 + 16 * i].decode("latin-1")
+        struct.pack_into(">I", out, 12 + 16 * i + 8, at[tag])
+    h = at["head"] + 8
+    out[h:h + 4] = b"\0\0\0\0"
+    struct.pack_into(">I", out, h, (0xB1B0AFBA - bg.checksum(bytes(out))) & 0xFFFFFFFF)
+    return bytes(out)
+
+
+def stand_in(room, table_order=GAME_ORDER):
+    """a CFF font shaped as the game's External, with room unmapped glyphs at its end (each ~110 bytes), its tables in
+    order, wrapped as the game's file: (the file, the font)"""
     from fontTools.fontBuilder import FontBuilder
     from fontTools.misc.psCharStrings import T2CharString
     from fontTools.ttLib.tables._c_m_a_p import cmap_format_4, cmap_format_6
@@ -107,7 +133,7 @@ def stand_in(room):
     fb.font["cmap"].tables = [t6, t4]
     f = io.BytesIO()
     fb.save(f)
-    font = f.getvalue()
+    font = reorder(f.getvalue(), table_order) if table_order else f.getvalue()
     key = bytes.fromhex("5a3c9e17")
     after = b"\x01\x02\x03"
     wrapped = (bg.BFOTF_MAGIC + bytes(a ^ b for a, b in zip(len(font).to_bytes(4, "big"), key)) +
@@ -116,7 +142,7 @@ def stand_in(room):
 
 
 def sidecar(path):
-    side = {"slot": {}, "label": {}, "key": {}, "switch": {}, "font": {}}
+    side = {"slot": {}, "label": {}, "key": {}, "switch": {}, "font": {}, "fslot": {}, "fcmap": {}}
     for line in open(path, encoding="ascii").read().splitlines():
         if not line or line.startswith("#"):
             continue
@@ -131,9 +157,19 @@ def sidecar(path):
             side["switch"][int(w[1], 16)] = int(w[2])
         elif w[0] == "font":
             side["font"][w[1]] = int(w[2], 16)
+        elif w[0] == "family_slot":
+            side["fslot"][(w[1], int(w[2], 16))] = int(w[3])
+        elif w[0] == "family_cmap":
+            side["fcmap"][w[1]] = [int(v) for v in w[2:]]
         else:
             side[w[0]] = w[1:]
     return side
+
+
+def slots(side, fam):
+    """the family's slot offsets: its own records, else the shared ones"""
+    own = {cp: at for (f, cp), at in side["fslot"].items() if f == fam}
+    return own or side["slot"]
 
 
 def make(wrapped):
@@ -220,9 +256,16 @@ def check_fonts(d, orig, side, keys, sheet):
                     check(cs[maps[key][cp]] == o_cs[g] and adv[maps[key][cp]] == o_adv[g], f"{fam}: U+{cp:04X} kept")
         for cp in (0x41, 0xE050, 0xE048, 0xE092):
             check(render(f, cp, 64).tobytes() == render(orig, cp, 64).tobytes(), f"{fam}: U+{cp:04X} renders as before")
+        d_ = tb.directory(f)
+        check(side["fcmap"].get(fam, [int(v) for v in side["cmap"]]) == [d_["cmap"][1], d_["cmap"][2], d_["cmap"][3] + 4],
+              f"{fam}: its cmap record")
+        moved = [d_["cmap"][1], d_["cmap"][2], d_["cmap"][3] + 4] != [int(v) for v in side["cmap"]]
+        check((fam in side["fcmap"]) == moved and (fam == "keyboard" or not moved),
+              f"{fam}: its own cmap record only when its cmap moved (the keyboard's alone)")
         for name, cp in SWITCH_CP.items():
             g = maps[(3, 1)][cp]
-            check(struct.unpack(">H", f[side["slot"][cp]:side["slot"][cp] + 2])[0] == g, f"{fam}: slot U+{cp:04X}")
+            at = slots(side, fam)[cp]
+            check(struct.unpack(">H", f[at:at + 2])[0] == g, f"{fam}: slot U+{cp:04X}")
             if fam == "keyboard":
                 check(g == side["key"].get(("keyboard", DEFAULT_KEYS[name])), f"keyboard: U+{cp:04X} is ReLink's default key")
             else:
@@ -243,7 +286,8 @@ def check_fonts(d, orig, side, keys, sheet):
                 check(False, f"keyboard: {name}: {problem}")
             check(adv[g] == bg.key_advance(name, advances), f"keyboard: {name}'s advance")
             p = bytearray(f)
-            p[side["slot"][0xE040]:side["slot"][0xE040] + 2] = struct.pack(">H", g)
+            at = slots(side, "keyboard")[0xE040]
+            p[at:at + 2] = struct.pack(">H", g)
             shots[name] = {size: render(bytes(p), 0xE040, size) for size in (64, 20)}
             for size in (64, 20):
                 check(shots[name][size].getbbox() is not None, f"keyboard: {name} at {size} px is empty")
@@ -330,6 +374,16 @@ def check_host(d, clang, orig):
         check(font is None and "no keyboard key record" in note, "host: keyboard refused without key records")
         font, _ = run("xbox", pads, bare)
         check(font is not None, "host: xbox still made without key records")
+        # no keyboard font made by the build (no font keyboard record): Keyboard refused, saying so
+        with open(os.path.join(d, "prompts.txt")) as src_f, open(os.path.join(bare, "prompts.txt"), "w", newline="\n") as o:
+            o.write("".join(ln for ln in src_f if not ln.startswith("font keyboard")))
+        font, note = run("keyboard", binding, bare)
+        check(font is None and "the build could not make it" in note, "host: no keyboard font, said plainly")
+        # some of the keyboard's own slot records missing: refused
+        with open(os.path.join(d, "prompts.txt")) as src_f, open(os.path.join(bare, "prompts.txt"), "w", newline="\n") as o:
+            o.write("".join(ln for ln in src_f if not ln.startswith("family_slot keyboard E057")))
+        font, note = run("keyboard", binding, bare)
+        check(font is None and ("only some" in note or "no slot" in note), "host: the keyboard's slot records whole or none")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -354,6 +408,14 @@ def main(argv=None):
         check_host(d, clang, orig)
     else:
         print("(no clang: host/prompts.c not checked)")
+    shutil.rmtree(d)
+
+    # the tables in fontTools' order (cmap before hmtx): the keyboard's cmap where the pads' is, no records of its own
+    wrapped, orig = stand_in(110, table_order=None)
+    d, lines = make(wrapped)
+    side = sidecar(os.path.join(d, "prompts.txt"))
+    check(not side["fslot"] and not side["fcmap"] and "keyboard" in side["font"], "cmap before hmtx: no family records")
+    check_fonts(d, orig, side, bg.KEYS, None)
     shutil.rmtree(d)
 
     # less room: the most wanted keys, the others without a record

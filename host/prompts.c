@@ -122,6 +122,8 @@ typedef struct {
     int keys;                                /* (how many keys the keyboard has a glyph for) */
     unsigned long own[PR_BUTTONS];           /* (the game's own glyph of each button: the switch records) */
     unsigned long cmap_off, cmap_len, cmap_sum, head;
+    unsigned long fslot[PR_BUTTONS], fcmap[3];  /* (the chosen family's own slot and cmap records, when it has them) */
+    int fslots, have_fcmap;
     int have_size, have_cmap, have_head, have_wrapper, have_hash;
     uint64_t hash;                           /* (the chosen family's file as written: FNV-1a, 64 bits) */
     unsigned char magic[4], key[4];
@@ -136,7 +138,7 @@ static int read_sidecar(const char *path, const char *family, Sidecar *s, char *
     const long n = read_all(path, &text, PR_MAX_SIDECAR);
     if (n < 0) return why(note, cap, n == -1 ? "%s cannot be read" : "%s is too long to be the prompts' table", path);
     memset(s, 0, sizeof *s);
-    for (int i = 0; i < PR_BUTTONS; i++) s->slot[i] = s->own[i] = (unsigned long)-1;
+    for (int i = 0; i < PR_BUTTONS; i++) s->slot[i] = s->own[i] = s->fslot[i] = (unsigned long)-1;
     for (int i = 0; i < PR_POSITIONS; i++) s->label[i] = (unsigned long)-1;
     int ok = 1;
     long line_no = 0;
@@ -176,6 +178,15 @@ static int read_sidecar(const char *path, const char *family, Sidecar *s, char *
         } else if (!strcmp(w[0], "key")) {
             ok = nw == 4 && number(w[2], 0, PR_KEYS - 1, &b) && b > 0 && number(w[3], 0, 0xFFFF, &a) && a > 0;
             if (ok && !strcmp(w[1], family)) s->keys += !s->keycap[b], s->keycap[b] = a;
+        } else if (!strcmp(w[0], "family_slot")) {   /* (a family whose font has its cmap elsewhere: the keyboard's) */
+            ok = nw == 4 && number(w[2], 1, 0xFFFF, &a) && number(w[3], 0, PR_MAX_FONT, &b);
+            int i = 0;
+            while (ok && i < PR_BUTTONS && buttons[i].cp != a) i++;
+            if (ok && i < PR_BUTTONS && !strcmp(w[1], family)) s->fslots += s->fslot[i] == (unsigned long)-1, s->fslot[i] = b;
+        } else if (!strcmp(w[0], "family_cmap")) {
+            ok = nw == 5 && number(w[2], 0, PR_MAX_FONT, &a) && number(w[3], 0, PR_MAX_FONT, &b) &&
+                 number(w[4], 0, PR_MAX_FONT, &c);
+            if (ok && !strcmp(w[1], family)) s->fcmap[0] = a, s->fcmap[1] = b, s->fcmap[2] = c, s->have_fcmap = 1;
         } else if (!strcmp(w[0], "cmap")) {
             ok = nw == 4 && number(w[1], 0, PR_MAX_FONT, &a) && number(w[2], 0, PR_MAX_FONT, &b) &&
                  number(w[3], 0, PR_MAX_FONT, &c);
@@ -201,6 +212,14 @@ static int read_sidecar(const char *path, const char *family, Sidecar *s, char *
     }
     free(text);
     if (!ok) return why(note, cap, "line %ld of %s is not understood", line_no, path);
+    if (s->fslots || s->have_fcmap) {   /* (the family's own records stand for the shared ones, all of them or none) */
+        if (s->fslots != PR_BUTTONS || !s->have_fcmap)
+            return why(note, cap, "%s has only some of the %s family's own slot and cmap records", path, family);
+        memcpy(s->slot, s->fslot, sizeof s->slot);
+        s->cmap_off = s->fcmap[0], s->cmap_len = s->fcmap[1], s->cmap_sum = s->fcmap[2];
+    }
+    if (!s->have_hash && !strcmp(family, "keyboard"))
+        return why(note, cap, "%s has no keyboard font: the build could not make it (its log says why)", path);
     if (!s->have_size || !s->have_cmap || !s->have_head || !s->have_wrapper || !s->have_hash)
         return why(note, cap, "%s has no %s record (made by an older build?)", path,
                    !s->have_size ? "size" : !s->have_cmap ? "cmap" : !s->have_head ? "head" : !s->have_wrapper ? "wrapper"
