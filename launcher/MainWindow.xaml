@@ -70,6 +70,11 @@
                 <TextBlock x:Name="MainNote" FontSize="12.5" Foreground="{DynamicResource SideSoft}" TextWrapping="Wrap" Margin="0,5,0,0" Visibility="Collapsed"/>
                 <StackPanel x:Name="StepList" Margin="0,8,0,0" Visibility="Collapsed"/>
                 <Button x:Name="UpdateLink" Style="{StaticResource GoldButton}" Margin="0,10,0,0" Visibility="Collapsed" Click="UpdateClick"/>
+                <!-- (the versions: Later beside Update, and the list of the others: Versions.cs) -->
+                <WrapPanel x:Name="VersionLinks" Margin="0,6,0,0" Visibility="Collapsed">
+                  <Button x:Name="LaterLink" Style="{StaticResource Link}" FontSize="12.5" Foreground="{DynamicResource SideText}" Margin="0,0,14,0" Visibility="Collapsed" Click="LaterClick"/>
+                  <Button x:Name="VersionsLink" Style="{StaticResource Link}" FontSize="12.5" Foreground="{DynamicResource SideSoft}" Click="VersionsClick"/>
+                </WrapPanel>
                 <Button x:Name="MainButton" Style="{StaticResource Play}" Height="54" Margin="0,10,0,0" Click="MainClick">
                   <TextBlock x:Name="MainButtonText" FontWeight="ExtraBold" FontSize="20" Foreground="White"/>
                 </Button>
