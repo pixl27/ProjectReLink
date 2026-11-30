@@ -160,7 +160,7 @@
             </Grid.Resources>
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
-              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Border Style="{StaticResource Strip}" Background="{DynamicResource Blue}"><TextBlock x:Name="InstallTitle" Style="{StaticResource ViewTitle}"/></Border>
             <TextBlock x:Name="InstallSub" Grid.Row="1" Style="{StaticResource Body}" Margin="2,10,0,0"/>
@@ -179,7 +179,9 @@
               <Button x:Name="OutChange" Grid.Column="1" Style="{StaticResource Link}" Margin="16,0,0,0" Click="BrowseOut"/>
             </Grid>
             <TextBlock x:Name="SpaceText" Grid.Row="7" Style="{StaticResource RowHint}" Margin="2,6,0,0"/>
-            <TextBlock x:Name="ToolsNote" Grid.Row="8" Style="{StaticResource RowHint}" Foreground="{DynamicResource Warn}" Margin="2,8,0,0" Visibility="Collapsed"/>
+            <!-- (NVIDIA DLSS chosen before the first build, the Display page's switch: filled by BuildHomeRows) -->
+            <StackPanel x:Name="InstallDlssPanel" Grid.Row="8" Margin="2,10,0,0"/>
+            <TextBlock x:Name="ToolsNote" Grid.Row="9" Style="{StaticResource RowHint}" Foreground="{DynamicResource Warn}" Margin="2,8,0,0" Visibility="Collapsed"/>
           </Grid>
 
           <!-- the install at work: how far it is, its steps one a row, the one at work marked -->

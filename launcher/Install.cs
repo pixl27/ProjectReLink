@@ -426,7 +426,7 @@ public partial class MainWindow
         clock.Start();
         Tick();
         if (Storage.WorkChosen && !args.Contains("--work")) args.AddRange(new[] { "--work", Storage.Work });   // (the build files where the player chose)
-        // (NVIDIA DLSS: the player ticked it on the Display page, which accepts NVIDIA's DLSS SDK license; the SDK comes from NVIDIA
+        // (NVIDIA DLSS: the player ticked it on the Display page or the install page, which accepts NVIDIA's DLSS SDK license; the SDK comes from NVIDIA
         // at each build, only what is missing, into the launcher's own folder, never into the game folder's files shared with others)
         if (s.NvidiaDlss && !args.Contains("--fetch-ngx-sdk")) args.AddRange(new[] { "--fetch-ngx-sdk", "--accept-nvidia-license" });
         runner = new Runner(tools, args) { NgxSdk = s.NvidiaDlss ? Path.Combine(Storage.Base, "ngx-sdk") : null };
