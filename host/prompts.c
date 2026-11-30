@@ -1,18 +1,21 @@
-/* (relink, issues 34, 63, 68, 20) Button prompts for Xbox and PlayStation controllers.
+/* (relink, issues 34, 63, 68, 20) Button prompts for Xbox and PlayStation controllers, and for the keyboard and mouse.
 
    The game draws almost every button prompt with one font, External (Font2/Scalable/External.Nin_Ounce_NVN2.bfotf.zs),
-   opened once during the start. Each build makes two copies of the player's own font with ReLink's own labels added
-   (nx2/button_glyphs.py): <game folder>/prompts/xbox.otf and playstation.otf, and prompts.txt, which says where the
-   glyph id of each Switch button's code point is in those files and which glyph is each family's label for each pad
-   position.
+   opened once during the start. Each build makes copies of the player's own font with ReLink's own labels added
+   (nx2/button_glyphs.py): <game folder>/prompts/xbox.otf, playstation.otf and keyboard.otf, and prompts.txt, which says
+   where the glyph id of each Switch button's code point is in those files, which glyph is each pad family's label for
+   each pad position, and which glyph is the keyboard's key cap for each key (key records: Windows key codes, the mouse's
+   buttons too; the keys the font had no room for have none).
 
-   When the game opens that font and the player chose Xbox or PlayStation prompts (the Insert menu's Controls tab, ini key
-   button_prompts: 0 the game's own, 1 Xbox, 2 PlayStation; HOS_BUTTON_PROMPTS=0|xbox|playstation wins over it), the host
-   writes each Switch button's slot with the label of the pad position that button is bound to (hos_binding: the
-   defaults, the Layout preset, the player's own bindings), fixes the cmap's and the file's checksums, wraps the font as
+   When the game opens that font and the player chose Xbox, PlayStation or Keyboard prompts (the Insert menu's Controls
+   tab, ini key button_prompts: 0 the game's own, 1 Xbox, 2 PlayStation, 3 Keyboard; HOS_BUTTON_PROMPTS=0|xbox|playstation
+   |keyboard wins over it), the host writes each Switch button's slot with the label of the pad position that button is
+   bound to (hos_binding: the defaults, the Layout preset, the player's own bindings), or for Keyboard with the key cap of
+   the key it is bound to (its first key, else its second), fixes the cmap's and the file's checksums, wraps the font as
    the game's file is wrapped (prompts.txt's wrapper record) inside a zstd frame of raw blocks (no compression, no
    dictionary), writes that to <game folder>/prompts/cache/External.<family>.bfotf.zs and the game reads that file
-   instead. A Switch button bound to an input without a label (a D-pad direction, nothing) keeps the game's own glyph.
+   instead. A Switch button bound to an input without a label (a D-pad direction, a key not drawn, nothing) keeps the
+   game's own glyph.
 
    A player's mod that gives this file wins. A missing or inconsistent prompts.txt or font leaves the game's font, with
    one log line that says why.
@@ -34,6 +37,7 @@
 #define PR_MAX_AFTER 4096u
 #define PR_BUTTONS 12
 #define PR_POSITIONS 12
+#define PR_KEYS 256                     /* (the key codes: Windows', 1 to 255) */
 
 /* The Switch buttons whose glyphs follow the bindings (nx2/button_glyphs.py SWITCH): the HOS_SW_* button, its code point
    in the font, its name in the log */
@@ -114,8 +118,12 @@ typedef struct {
     unsigned long size;
     unsigned long slot[PR_BUTTONS];          /* (the file offset of each button's glyph id; ULONG_MAX: not given) */
     unsigned long label[PR_POSITIONS];       /* (the chosen family's) */
+    unsigned long keycap[PR_KEYS];           /* (the keyboard's glyph of each key code, 0 none) */
+    int keys;                                /* (how many keys the keyboard has a glyph for) */
     unsigned long own[PR_BUTTONS];           /* (the game's own glyph of each button: the switch records) */
     unsigned long cmap_off, cmap_len, cmap_sum, head;
+    unsigned long fslot[PR_BUTTONS], fcmap[3];  /* (the chosen family's own slot and cmap records, when it has them) */
+    int fslots, have_fcmap;
     int have_size, have_cmap, have_head, have_wrapper, have_hash;
     uint64_t hash;                           /* (the chosen family's file as written: FNV-1a, 64 bits) */
     unsigned char magic[4], key[4];
@@ -130,7 +138,7 @@ static int read_sidecar(const char *path, const char *family, Sidecar *s, char *
     const long n = read_all(path, &text, PR_MAX_SIDECAR);
     if (n < 0) return why(note, cap, n == -1 ? "%s cannot be read" : "%s is too long to be the prompts' table", path);
     memset(s, 0, sizeof *s);
-    for (int i = 0; i < PR_BUTTONS; i++) s->slot[i] = s->own[i] = (unsigned long)-1;
+    for (int i = 0; i < PR_BUTTONS; i++) s->slot[i] = s->own[i] = s->fslot[i] = (unsigned long)-1;
     for (int i = 0; i < PR_POSITIONS; i++) s->label[i] = (unsigned long)-1;
     int ok = 1;
     long line_no = 0;
@@ -167,6 +175,18 @@ static int read_sidecar(const char *path, const char *family, Sidecar *s, char *
             int i = 0;
             while (ok && i < PR_POSITIONS && strcmp(positions[i].name, w[2])) i++;
             if (ok && i < PR_POSITIONS && !strcmp(w[1], family)) s->label[i] = a;
+        } else if (!strcmp(w[0], "key")) {
+            ok = nw == 4 && number(w[2], 0, PR_KEYS - 1, &b) && b > 0 && number(w[3], 0, 0xFFFF, &a) && a > 0;
+            if (ok && !strcmp(w[1], family)) s->keys += !s->keycap[b], s->keycap[b] = a;
+        } else if (!strcmp(w[0], "family_slot")) {   /* (a family whose font has its cmap elsewhere: the keyboard's) */
+            ok = nw == 4 && number(w[2], 1, 0xFFFF, &a) && number(w[3], 0, PR_MAX_FONT, &b);
+            int i = 0;
+            while (ok && i < PR_BUTTONS && buttons[i].cp != a) i++;
+            if (ok && i < PR_BUTTONS && !strcmp(w[1], family)) s->fslots += s->fslot[i] == (unsigned long)-1, s->fslot[i] = b;
+        } else if (!strcmp(w[0], "family_cmap")) {
+            ok = nw == 5 && number(w[2], 0, PR_MAX_FONT, &a) && number(w[3], 0, PR_MAX_FONT, &b) &&
+                 number(w[4], 0, PR_MAX_FONT, &c);
+            if (ok && !strcmp(w[1], family)) s->fcmap[0] = a, s->fcmap[1] = b, s->fcmap[2] = c, s->have_fcmap = 1;
         } else if (!strcmp(w[0], "cmap")) {
             ok = nw == 4 && number(w[1], 0, PR_MAX_FONT, &a) && number(w[2], 0, PR_MAX_FONT, &b) &&
                  number(w[3], 0, PR_MAX_FONT, &c);
@@ -192,6 +212,14 @@ static int read_sidecar(const char *path, const char *family, Sidecar *s, char *
     }
     free(text);
     if (!ok) return why(note, cap, "line %ld of %s is not understood", line_no, path);
+    if (s->fslots || s->have_fcmap) {   /* (the family's own records stand for the shared ones, all of them or none) */
+        if (s->fslots != PR_BUTTONS || !s->have_fcmap)
+            return why(note, cap, "%s has only some of the %s family's own slot and cmap records", path, family);
+        memcpy(s->slot, s->fslot, sizeof s->slot);
+        s->cmap_off = s->fcmap[0], s->cmap_len = s->fcmap[1], s->cmap_sum = s->fcmap[2];
+    }
+    if (!s->have_hash && !strcmp(family, "keyboard"))
+        return why(note, cap, "%s has no keyboard font: the build could not make it (its log says why)", path);
     if (!s->have_size || !s->have_cmap || !s->have_head || !s->have_wrapper || !s->have_hash)
         return why(note, cap, "%s has no %s record (made by an older build?)", path,
                    !s->have_size ? "size" : !s->have_cmap ? "cmap" : !s->have_head ? "head" : !s->have_wrapper ? "wrapper"
@@ -201,7 +229,9 @@ static int read_sidecar(const char *path, const char *family, Sidecar *s, char *
             return why(note, cap, "%s has no slot or switch record for Switch %s", path, buttons[i].name);
         if (s->slot[i] + 2 > s->size) return why(note, cap, "%s's slot for Switch %s is past the font's end", path, buttons[i].name);
     }
-    for (int i = 0; i < PR_POSITIONS; i++)
+    const int kb = !strcmp(family, "keyboard");
+    if (kb && !s->keys) return why(note, cap, "%s has no keyboard key record (made by an older build?)", path);
+    for (int i = 0; !kb && i < PR_POSITIONS; i++)
         if (s->label[i] == (unsigned long)-1) return why(note, cap, "%s has no %s %s label", path, family, positions[i].name);
     if (s->cmap_off + s->cmap_len > s->size || s->cmap_sum + 4 > s->size || s->head + 4 > s->size || !s->cmap_len)
         return why(note, cap, "%s's cmap or head record is past the font's end", path);
@@ -231,9 +261,26 @@ static uint64_t fnv1a64(const unsigned char *b, unsigned long n) {
     return h;
 }
 
+const char *prompts_key_name(int code, char buf[16]) {
+    static const struct { int code; const char *name; } names[] = {
+        {0x01, "the mouse's left button"}, {0x02, "the mouse's right button"}, {0x04, "the mouse's middle button"},
+        {0x05, "mouse button 4"}, {0x06, "mouse button 5"}, {0x08, "Backspace"}, {0x09, "Tab"}, {0x0D, "Enter"},
+        {0x10, "Shift"}, {0x11, "Ctrl"}, {0x12, "Alt"}, {0x14, "Caps Lock"}, {0x1B, "Esc"}, {0x20, "Space"},
+        {0x21, "Page Up"}, {0x22, "Page Down"}, {0x23, "End"}, {0x24, "Home"}, {0x25, "Left"}, {0x26, "Up"},
+        {0x27, "Right"}, {0x28, "Down"}, {0x2D, "Insert"}, {0x2E, "Delete"}, {0xA0, "Left Shift"}, {0xA1, "Right Shift"},
+        {0xA2, "Left Ctrl"}, {0xA3, "Right Ctrl"}, {0xA4, "Left Alt"}, {0xA5, "Right Alt"}};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (names[i].code == code) return names[i].name;
+    if ((code >= '0' && code <= '9') || (code >= 'A' && code <= 'Z')) snprintf(buf, 16, "%c", code);
+    else if (code >= 0x70 && code <= 0x87) snprintf(buf, 16, "F%d", code - 0x6F);
+    else snprintf(buf, 16, "key 0x%02X", (unsigned)code & 0xFFu);
+    return buf;
+}
+
 int prompts_make(const char *dir, const char *family, const int binding[HOS_SW_N], const char *out_path, char *note,
                  size_t cap) {
-    if (strcmp(family, "xbox") && strcmp(family, "playstation"))
+    const int kb = !strcmp(family, "keyboard");
+    if (strcmp(family, "xbox") && strcmp(family, "playstation") && !kb)
         return why(note, cap, "no button font for the family %s", family);
     char path[1024];
     Sidecar *s = (Sidecar *)malloc(sizeof *s);
@@ -254,9 +301,10 @@ int prompts_make(const char *dir, const char *family, const int binding[HOS_SW_N
     else ok = 1;
     for (int i = 0; ok && i < PR_BUTTONS; i++) {   /* (as made, each slot holds one of the family's labels) */
         const unsigned v = (unsigned)font[s->slot[i]] << 8 | font[s->slot[i] + 1];
-        int k = 0;
-        while (k < PR_POSITIONS && s->label[k] != v) k++;
-        if (k == PR_POSITIONS) ok = why(note, cap, "%s's slot for Switch %s holds none of prompts.txt's labels", path, buttons[i].name);
+        int held = v == s->own[i] && kb;           /* (the keyboard's: a key's, or the button's own when its key is not drawn) */
+        for (int k = 0; !kb && k < PR_POSITIONS; k++) held |= s->label[k] == v;
+        for (int c = 1; kb && c < PR_KEYS; c++) held |= s->keycap[c] == v;
+        if (!held) ok = why(note, cap, "%s's slot for Switch %s holds none of prompts.txt's labels", path, buttons[i].name);
     }
     if (!ok) return free(font), free(s), 0;
 
@@ -265,10 +313,13 @@ int prompts_make(const char *dir, const char *family, const int binding[HOS_SW_N
     size_t at = 0;
     shows[0] = 0;
     for (int i = 0; i < PR_BUTTONS; i++) {
-        const int pos = prompts_position_of_pad(binding[buttons[i].sw]);
-        const unsigned long g = pos >= 0 ? s->label[pos] : s->own[i];
+        const int b = binding[buttons[i].sw];
+        const int pos = kb ? (b > 0 && b < PR_KEYS && s->keycap[b] ? b : -1) : prompts_position_of_pad(b);
+        const unsigned long g = pos < 0 ? s->own[i] : kb ? s->keycap[pos] : s->label[pos];
         font[s->slot[i]] = (unsigned char)(g >> 8), font[s->slot[i] + 1] = (unsigned char)g;
-        const char *label = pos < 0 ? NULL : family[0] == 'x' ? positions[pos].xbox : positions[pos].playstation;
+        char kname[16];
+        const char *label = pos < 0 ? NULL : kb ? prompts_key_name(pos, kname)
+                          : family[0] == 'x' ? positions[pos].xbox : positions[pos].playstation;
         if (at < sizeof shows)
             at += (size_t)snprintf(shows + at, sizeof shows - at, "%s%s %s%s", i ? ", " : "", buttons[i].name,
                                    label ? "shows " : "keeps the Switch's", label ? label : "");
@@ -330,7 +381,7 @@ int prompts_make(const char *dir, const char *family, const int binding[HOS_SW_N
 #include <windows.h>
 
 #define FONT_PATH "Font2/Scalable/External.Nin_Ounce_NVN2.bfotf.zs"
-static const char *const family_names[3] = {"nintendo", "xbox", "playstation"};
+static const char *const family_names[4] = {"nintendo", "xbox", "playstation", "keyboard"};
 
 /* The family chosen: HOS_BUTTON_PROMPTS, else button_prompts= in relink_options.ini beside the game, else 0 (the game's
    own). *from says which */
@@ -340,8 +391,9 @@ static int chosen_family(const char *game_dir, char sep, const char **from) {
         *from = "HOS_BUTTON_PROMPTS";
         if (!strcmp(e, "1") || !_stricmp(e, "xbox")) return 1;
         if (!strcmp(e, "2") || !_stricmp(e, "playstation") || !_stricmp(e, "ps")) return 2;
+        if (!strcmp(e, "3") || !_stricmp(e, "keyboard") || !_stricmp(e, "kbm")) return 3;
         if (!strcmp(e, "0") || !_stricmp(e, "nintendo") || !_stricmp(e, "switch")) return 0;
-        hos_log("prompts: HOS_BUTTON_PROMPTS=%s is not 0, xbox or playstation: the ini's choice", e);
+        hos_log("prompts: HOS_BUTTON_PROMPTS=%s is not 0, xbox, playstation or keyboard: the ini's choice", e);
     }
     *from = "button_prompts in relink_options.ini";
     char path[MAX_PATH];
@@ -354,7 +406,7 @@ static int chosen_family(const char *game_dir, char sep, const char **from) {
             if (!strncmp(line, "button_prompts=", 15)) v = atoi(line + 15);
         fclose(f);
     }
-    return v >= 0 && v <= 2 ? v : 0;
+    return v >= 0 && v <= 3 ? v : 0;
 }
 
 int hos_mods_romfs(const char *rel, char *out, size_t cap);   /* mods.c */
@@ -393,8 +445,10 @@ int hos_prompts_redirect(const char *guest, char *out, size_t cap) {
         if (slash) *slash = 0;
         const char *from = "";
         const int fam = slash ? chosen_family(game, sep, &from) : 0;
-        int binding[HOS_SW_N];
-        for (int i = 0; i < HOS_SW_N; i++) binding[i] = hos_binding(HOS_BIND_PAD, i, 0);
+        int binding[HOS_SW_N];   /* (the pad input of each Switch button; for Keyboard its key: the first, else the second) */
+        for (int i = 0; i < HOS_SW_N; i++)
+            binding[i] = fam != 3 ? hos_binding(HOS_BIND_PAD, i, 0)
+                         : hos_binding(HOS_BIND_KEY, i, 0) ? hos_binding(HOS_BIND_KEY, i, 0) : hos_binding(HOS_BIND_KEY, i, 1);
         if (!slash) {
             hos_log("prompts: the game folder is not known: the game's own button font");
         } else if (fam == 0) {
@@ -419,9 +473,12 @@ int hos_prompts_redirect(const char *guest, char *out, size_t cap) {
                 }
             }
         }
-        /* (the HUD cross's letters follow what the font was given: the family when the font was made, else the game's own) */
-        InterlockedExchange(&tex_value, HOS_PROMPTS_TEX_VALUE(cache[0] ? fam : 0, binding[HOS_SW_A], binding[HOS_SW_B],
-                                                              binding[HOS_SW_X], binding[HOS_SW_Y]));
+        /* (the HUD cross's letters follow what the font was given: the pad family when the font was made, else the game's
+           own; the keyboard has no letters of its own there: the Switch's stay) */
+        const int pads = cache[0] && fam != 3;
+        InterlockedExchange(&tex_value, HOS_PROMPTS_TEX_VALUE(pads ? fam : 0, pads ? binding[HOS_SW_A] : -1,
+                                                              pads ? binding[HOS_SW_B] : -1, pads ? binding[HOS_SW_X] : -1,
+                                                              pads ? binding[HOS_SW_Y] : -1));
         hos_prompts_announce();
         InterlockedExchange(&state, 2);
     }

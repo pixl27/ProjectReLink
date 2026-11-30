@@ -158,7 +158,12 @@ button, which are pictures and not letters of the font, follow too: the renderer
 drawn in its place). It applies the next time the game starts. The font has one colour, so the prompts are not coloured.
 A mod that replaces the button font wins over this row, and the faded letters and the ocarina's notes then stay the
 Switch's too.
-`HOS_BUTTON_PROMPTS=0`, `xbox` or `playstation` in `relink_env.txt` stands in for it.
+**Keyboard** shows, for each of the Switch's buttons, a key cap with the key it is bound to on the Controls page (its first
+key, else its second): letters, digits, Space, Shift, Ctrl, Alt, Tab, Enter, Esc, the arrows, F1 to F12 and a few more, and
+a mouse for the mouse's buttons. Every build draws as many keys as your game's font has room for, the most used first
+(ReLink's default keys always); a button bound to a key left out keeps the Switch's letter, and the build's log names the
+keys left out. The faded letters around the HUD's action button and the ocarina's notes keep the Switch's.
+`HOS_BUTTON_PROMPTS=0`, `xbox`, `playstation` or `keyboard` in `relink_env.txt` stands in for it.
 
 ## Measured frame rates
 
@@ -362,7 +367,7 @@ pages, Y déplace un objet. **Cycle items** change l'objet de ZR d'un appui bref
 **Quit game**, qui demande confirmation puis ferme le jeu.
 
 **Button prompts** (onglet Controls du menu Insert) : les boutons affichés par le jeu sont ceux d'une manette Xbox ou
-PlayStation, dessinés par ReLink, et suivent le **Layout preset** et vos propres assignations ; le réglage s'applique au
+PlayStation, ou les touches du clavier (**Keyboard** : la touche ou le bouton de souris de chaque bouton), dessinés par ReLink, et suivent le **Layout preset** et vos propres assignations ; le réglage s'applique au
 prochain démarrage du jeu. Les trois lettres pâles autour du bouton d'action du HUD, qui sont des images, suivent aussi
 (ReLink met ses propres dessins à leur place, `prompts\keytex.bin`), de même que les boutons des notes de l'ocarina (des
 images elles aussi, `prompts\ocarina.bin`) ; la police n'a qu'une couleur.

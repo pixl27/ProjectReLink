@@ -636,14 +636,34 @@ MENU_HINTS(hn_pad_layout, 0, "The Switch's order: A on the right, B at the botto
            "Bindings of your own, from the Controls page.")
 // (relink) Button prompts: the game's button font, made for the family and the bindings at the start (host/prompts.c)
 const char* tx_button_prompts(int v) {
-    static const char* t[] = {"Nintendo", "Xbox", "PlayStation"};
-    return t[std::clamp(v, 0, 2)];
+    static const char* t[] = {"Nintendo", "Xbox", "PlayStation", "Keyboard"};
+    return t[std::clamp(v, 0, 3)];
 }
-MENU_HINTS(hn_button_prompts, 0, "The game's own: the Switch's letters.",
-           "A, B, X, Y, LB, RB, LT, RT, Menu and View, drawn by ReLink, the faded letters around the HUD's action button "
-           "too. The ocarina's notes keep the Switch's.",
-           "Cross, circle, square, triangle, L1, R1, L2, R2, Options and Create, drawn by ReLink, the faded letters around "
-           "the HUD's action button too. The ocarina's notes keep the Switch's.")
+/// (the keyboard's font, prompts\keyboard.otf beside the game: the build makes it when the game's font has room for it)
+bool keyboard_prompts_made() {
+    static int made = -1;
+    if (made < 0) {
+        char exe[MAX_PATH];
+        const DWORD n = game_module_path(exe, MAX_PATH);
+        std::string dir(exe, n);
+        dir = dir.substr(0, dir.find_last_of("\\/") + 1) + "prompts\\keyboard.otf";
+        made = GetFileAttributesA(dir.c_str()) != INVALID_FILE_ATTRIBUTES;
+    }
+    return made == 1;
+}
+const char* hn_button_prompts(int v, int variant) {
+    static const char* const t[] = {
+        "The game's own: the Switch's letters.",
+        "A, B, X, Y, LB, RB, LT, RT, Menu and View, drawn by ReLink, the faded letters around the HUD's action button "
+        "too. The ocarina's notes keep the Switch's.",
+        "Cross, circle, square, triangle, L1, R1, L2, R2, Options and Create, drawn by ReLink, the faded letters around "
+        "the HUD's action button too. The ocarina's notes keep the Switch's.",
+        "The key or mouse button each Switch button is bound to, as a key cap drawn by ReLink. The faded letters around "
+        "the HUD's action button and the ocarina's notes keep the Switch's."};
+    static const char* const none = "Not made by this build (its log says why): the game's own letters show.";
+    if (variant < 0) return v == 3 && !keyboard_prompts_made() ? none : hint_in(t, 4, 0, v, -1);
+    return variant == 0 ? hint_in(t, 4, 0, v, 0) : variant == 1 && v == 3 ? none : nullptr;
+}
 
 // (relink) The keys ReLink's own keyboard actions can take (Menu key, Screenshot key, Fullscreen key), by index: kept in
 // relink_options.ini as these indexes: the list must not change (None is its length). F1 opens the menu too while no other of these rows is F1 (keyboards without Insert)
@@ -782,7 +802,7 @@ Row rows[] = {
      nullptr, false, true},
     {TAB_CONTROLS, "Layout preset", &opts.pad_layout, 0, 3, 1, tx_pad_layout,
      "Which face button is which. Binding one yourself on the Controls page makes it Custom.", hn_pad_layout},
-    {TAB_CONTROLS, "Button prompts", &opts.button_prompts, 0, 2, 1, tx_button_prompts,   // (relink: host/prompts.c)
+    {TAB_CONTROLS, "Button prompts", &opts.button_prompts, 0, 3, 1, tx_button_prompts,   // (relink: host/prompts.c)
      "The buttons the game's prompts show. They follow the Layout preset and your own bindings. Applies the next time the "
      "game starts.", hn_button_prompts, true, true},
     {TAB_CONTROLS, "Controls", nullptr, 0, 0, 0, nullptr,   // (relink: opens its page)
