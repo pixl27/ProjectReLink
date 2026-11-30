@@ -17,6 +17,8 @@
 #include "../gpu/render/rx.h"
 void rx_close_asked(void);   /* host/rx_backend.c */
 #include "../gpu/vk/vk_api.h"
+#include "hos_monitor.h"
+#include "hos_paths.h"
 
 void hos_relaunch_ask(void);        /* (host/hos_relaunch.c) */
 void hos_window_closed_exit(void);
@@ -134,6 +136,68 @@ static void set_fullscreen(HWND w, int on) {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
     }
     hos_log("display: %s", on ? "fullscreen (F11 for a window)" : "windowed");
+}
+
+/* (relink) The Insert menu's Monitor row (host/hos_monitor.h): monitor= of relink_options.ini, HOS_MONITOR over it, read as the
+   window is made (the renderer, which answers rx_option, starts after it) */
+static int monitor_choice(void) {
+    const char *e = getenv("HOS_MONITOR");
+    if (e) return atoi(e);
+    char path[MAX_PATH];
+    const DWORD n = hos_game_path_a(path, MAX_PATH);
+    char *slash = n ? strrchr(path, '\\') : NULL;
+    if (!slash) return 0;
+    snprintf(slash + 1, (size_t)(path + MAX_PATH - slash - 1), "relink_options.ini");
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[80];
+    int v = 0;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "monitor=", 8)) v = atoi(line + 8);
+    fclose(f);
+    return v;
+}
+/* the top-left corner that centres a w x h window on the monitor's work area (kept inside it when larger) */
+static POINT monitor_centre(const MONITORINFO *mi, LONG w, LONG h) {
+    const RECT *a = &mi->rcWork;
+    POINT p = {a->left + (a->right - a->left - w) / 2, a->top + (a->bottom - a->top - h) / 2};
+    if (p.x < a->left) p.x = a->left;
+    if (p.y < a->top) p.y = a->top;
+    return p;
+}
+/* The window to the nth monitor (the Monitor row, at the start and when it changes): fullscreen, filling it, and the window's
+   place for F11 moved there too; else at its size, centred on its work area. 0 (Auto) or a monitor not connected: left as it is */
+static void move_to_monitor(HWND w, int n) {
+    const HMONITOR m = hos_monitor_nth(n);
+    MONITORINFO mi;
+    mi.cbSize = sizeof mi;
+    if (!m || !GetMonitorInfoA(m, &mi)) {
+        if (n > 0) hos_log("display: monitor %d is not connected: the window stays where it is", n);
+        return;
+    }
+    if (fullscreen) {
+        /* (rcNormalPosition is in work-area coordinates: the primary monitor's work area at 0, 0) */
+        MONITORINFO pm;
+        pm.cbSize = sizeof pm;
+        const POINT origin = {0, 0};
+        LONG dx = 0, dy = 0;
+        if (GetMonitorInfoA(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &pm))
+            dx = pm.rcWork.left - pm.rcMonitor.left, dy = pm.rcWork.top - pm.rcMonitor.top;
+        RECT *r = &windowed_place.rcNormalPosition;
+        const LONG ww = r->right - r->left, wh = r->bottom - r->top;
+        const POINT p = monitor_centre(&mi, ww, wh);
+        r->left = p.x - dx, r->top = p.y - dy, r->right = r->left + ww, r->bottom = r->top + wh;
+        SetWindowPos(w, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    } else {
+        if (IsZoomed(w)) ShowWindow(w, SW_RESTORE);
+        RECT r;
+        if (!GetWindowRect(w, &r)) return;
+        const POINT p = monitor_centre(&mi, r.right - r.left, r.bottom - r.top);
+        SetWindowPos(w, NULL, p.x, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    hos_log("display: on monitor %d (%ldx%ld at %ld, %ld)", n, mi.rcMonitor.right - mi.rcMonitor.left,
+            mi.rcMonitor.bottom - mi.rcMonitor.top, mi.rcMonitor.left, mi.rcMonitor.top);
 }
 
 static void dpi_aware_thread(void) {
@@ -376,6 +440,9 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP + 7:   /* (the Insert menu's row) */
         set_fullscreen(w, (int)wp);
         return 0;
+    case WM_APP + 11:   /* (the Insert menu's Monitor row: gpu/vk/vk_menu.cpp monitor_tick) */
+        move_to_monitor(w, (int)wp);
+        return 0;
     case WM_DPICHANGED:
         if (!fullscreen) {
             const RECT *s = (const RECT *)lp;
@@ -451,14 +518,27 @@ static DWORD WINAPI display_main(void *p) {
     RECT r = {0, 0, win_w, win_h};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     const int noactivate = getenv("HOS_WINDOW_NOACTIVATE") != NULL;
-    hwnd = CreateWindowA("ProjectReLink", HOS_GAME_TITLE, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                         CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
+    /* (relink) the Monitor row's: made on that monitor (its DPI then sizes the window below), centred on it once sized */
+    const int monitor = monitor_choice();
+    int win_x = CW_USEDEFAULT, win_y = CW_USEDEFAULT;
+    {
+        const HMONITOR m = hos_monitor_nth(monitor);
+        MONITORINFO mi;
+        mi.cbSize = sizeof mi;
+        if (m && GetMonitorInfoA(m, &mi)) {
+            const POINT p = monitor_centre(&mi, r.right - r.left, r.bottom - r.top);
+            win_x = p.x, win_y = p.y;
+        }
+    }
+    hwnd = CreateWindowA("ProjectReLink", HOS_GAME_TITLE, WS_OVERLAPPEDWINDOW, win_x,
+                         win_y, r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
     if (window_dpi(hwnd) != 96) {
         const UINT dpi = window_dpi(hwnd);
         RECT s = {0, 0, (LONG)(win_w * dpi / 96), (LONG)(win_h * dpi / 96)};
         AdjustWindowRect(&s, WS_OVERLAPPEDWINDOW, FALSE);
         SetWindowPos(hwnd, NULL, 0, 0, s.right - s.left, s.bottom - s.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
+    if (monitor > 0) move_to_monitor(hwnd, monitor);
     /* (no activate: shown at the bottom of the z-order, so a game in front keeps its focus) */
     if (noactivate)
         SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);

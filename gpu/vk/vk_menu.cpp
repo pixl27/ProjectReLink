@@ -426,6 +426,48 @@ const char* tx_gpu(int v) {
     // (a name too long for its row is cut short in it: paint_options)
     return buf;
 }
+// (relink) The Monitor row's choices: the monitors in EnumDisplayMonitors' order, as host/hos_monitor.h numbers them, with their
+// size (the display mode's: physical pixels, whatever this thread's DPI awareness) and Windows' main one marked. Listed again
+// every two seconds by monitor_tick, for a monitor plugged in or out
+struct MonitorSeen { int w, h; bool main; };
+std::mutex monitors_mu;
+std::vector<MonitorSeen> monitors_seen;
+#if defined(_WIN32)
+BOOL CALLBACK monitor_listed(HMONITOR m, HDC, LPRECT, LPARAM p) {
+    MONITORINFOEXA mi;
+    mi.cbSize = sizeof mi;
+    MonitorSeen s{0, 0, false};
+    if (GetMonitorInfoA(m, &mi)) {
+        s.w = mi.rcMonitor.right - mi.rcMonitor.left, s.h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+        s.main = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+        DEVMODEA dm;
+        memset(&dm, 0, sizeof dm);
+        dm.dmSize = sizeof dm;
+        if (EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) s.w = (int)dm.dmPelsWidth, s.h = (int)dm.dmPelsHeight;
+    }
+    reinterpret_cast<std::vector<MonitorSeen>*>(p)->push_back(s);
+    return TRUE;
+}
+#endif
+int monitor_list() {
+    std::vector<MonitorSeen> seen;
+#if defined(_WIN32)
+    EnumDisplayMonitors(nullptr, nullptr, monitor_listed, reinterpret_cast<LPARAM>(&seen));
+#endif
+    std::lock_guard<std::mutex> lock(monitors_mu);
+    monitors_seen.swap(seen);
+    return (int)monitors_seen.size();
+}
+const char* tx_monitor(int v) {
+    static char buf[64];
+    std::lock_guard<std::mutex> lock(monitors_mu);
+    if (v <= 0) snprintf(buf, sizeof buf, "Auto");
+    else if (v <= (int)monitors_seen.size()) {
+        const MonitorSeen& m = monitors_seen[v - 1];
+        snprintf(buf, sizeof buf, "%d: %dx%d%s", v, m.w, m.h, m.main ? " (main)" : "");
+    } else snprintf(buf, sizeof buf, "%d: not connected", v);
+    return buf;
+}
 const char* tx_pad_layout(int v);
 // (relink) the Microphone row: Off, the system's default, or one of the host's microphones (host/nn_audio_in.c: the
 // ocarina's input streams), told to the host by its name (host->mic_select) whenever it changes. The chosen one is kept by
@@ -672,6 +714,9 @@ Row rows[] = {
      hn_preset},
     {TAB_GRAPHICS, "Fullscreen", &opts.fullscreen, 0, 1, 1, tx_onoff,
      "Fills the whole screen with the game, without the window's border. The same as F11.", nullptr, false, true},
+    {TAB_GRAPHICS, "Monitor", &opts.monitor, 0, 8, 1, tx_monitor,   // (relink: host/display.c; hi follows the monitors, monitor_tick)
+     "Which monitor the game opens on and fills in fullscreen. Auto: the one Windows chooses. Applies at once.", nullptr, false,
+     true},
     {TAB_GRAPHICS, "HDR", &opts.hdr, 0, 1, 1, tx_onoff,
      "The game's own HDR picture, as on an HDR TV. Needs Windows' HDR on for this display. Applies after a restart.", hn_hdr,
      true, true},
@@ -940,11 +985,17 @@ std::string restart_line(HDC dc, int width) {
     return line;
 }
 
+/// (relink) the Monitor row: shown with two monitors or more, or while one is chosen (a monitor since unplugged)
+bool monitor_row_shown() {
+    std::lock_guard<std::mutex> lock(monitors_mu);
+    return monitors_seen.size() > 1 || opts.monitor != 0;
+}
 /// A row on its tab: the Cheats one only with cheats on, the DLSS model only in a build with DLSS (the Upscaler in every one)
 bool row_shown(int i) {
     return (i != kCheatsRow || cheats_enabled) && (rows[i].value != &opts.dlss || ur::upscaler_shown()) &&
            (rows[i].value != &opts.dlss_model || ur::model_shown(dlss_built())) &&
            (rows[i].value != &opts.fg_kind || dlss_built()) &&   // (relink: the Frame generator row in a build with DLSS)
+           (rows[i].value != &opts.monitor || monitor_row_shown()) &&   // (relink: with two monitors, or one chosen)
            // (relink, 0.7.9.3: one Sharpness row: DLSS's, DLAA's and FSR's own value while one of them is chosen)
            (rows[i].value != &opts.sharpness || !up_sharpened()) && (rows[i].value != &opts.up_sharpness || up_sharpened());
 }
@@ -958,7 +1009,7 @@ int tab_row_count(int t) {
 /// with no heading). A tab shows its rows heading by heading, in the table's order within each
 const char* row_group(int i, int* place) {
     static const struct { const char* name; const char* group; int place; } groups[] = {
-        {"Fullscreen", "DISPLAY", 1}, {"HDR", "DISPLAY", 1}, {"GPU device", "DISPLAY", 1}, {"Output resolution", "DISPLAY", 1},
+        {"Fullscreen", "DISPLAY", 1}, {"Monitor", "DISPLAY", 1}, {"HDR", "DISPLAY", 1}, {"GPU device", "DISPLAY", 1}, {"Output resolution", "DISPLAY", 1},
         {"Handheld profile", "DISPLAY", 1}, {"Ultrawide", "DISPLAY", 1}, {"Field of view", "DISPLAY", 1},
         {"Upscaler", "UPSCALING", 2}, {"DLSS model", "UPSCALING", 2}, {"FSR version", "UPSCALING", 2},
         {"Render resolution", "UPSCALING", 2},
@@ -3687,6 +3738,34 @@ void fullscreen_tick() {
     }
 }
 
+// (relink) The Monitor row: the monitors listed again every two seconds (the row's choices: one per monitor, and the one chosen
+// when it is gone); a change asks the window's thread to move there (host/display.c move_to_monitor). Its value at the start was
+// the host's already: the window was made on that monitor. Auto, chosen, leaves the window where it is
+void monitor_tick() {
+    static int applied = -1, wait = 0;
+    if (--wait <= 0) {
+        wait = 120;
+        const int count = monitor_list();
+        for (Row& r : rows)
+            if (r.value == &opts.monitor) {
+                const int hi = std::max(count, opts.monitor);
+                if (r.hi != hi) r.hi = hi, menu_refresh = true;
+            }
+    }
+    const HWND main_window = app_window();
+    if (!main_window) return;
+    static const bool env = getenv("HOS_MONITOR") != nullptr;   // (the host's own choice then: the row is left alone)
+    if (applied < 0 || env) {
+        applied = opts.monitor;
+        return;
+    }
+    if (opts.monitor != applied) {
+        applied = opts.monitor;
+        logf("menu: monitor %s", tx_monitor(applied));
+        if (applied > 0) PostMessageA(main_window, WM_APP + 11, (WPARAM)applied, 0);
+    }
+}
+
 /// A rate over the half-second that just ended. The first call only starts that interval: the frames since launch,
 /// divided by one second, were shown as the rate the moment the counter was turned on.
 bool fps_take(int64_t now, int64_t shown, int64_t game, int64_t* next, int64_t* last_shown, int64_t* last_game,
@@ -3799,6 +3878,7 @@ void warm_up() {
 
 void menu_tick() {
     fullscreen_tick();
+    monitor_tick();
     warm_up();
     {   // (relink) V-Sync changed: the swapchain made again at its next present, in the mode it now asks for (vk_main.cpp)
         static int applied = -1;
