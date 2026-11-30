@@ -1,0 +1,3 @@
+| Date | Build | OS / desktop | GPU / driver | CPU / RAM | Settings | Where | Result |
+|---|---|---|---|---|---|---|---|
+| 2026-11-30 | Red Tunic 5.1.1 host with 5.1.2 terrain-retention candidate renderer, DLL SHA-256 `c2df3e5d87e38d47db4c5cfe20d62055fb115700adcd1830186f19b9db8da9d0` | Windows 11 Pro for Workstations 26300, headless | Radeon Vega 1002:15e7, AMD 26.11.2 | Ryzen 5 5625U, 15,738 MB | 1280×720, private cache, `RX_VK_PRECOMPILE=0`, Skip title and Skip opening on | Queued shared smoke from the `castle-gate` save | Run `patched-run`. The control wait timed out, then the log recorded the transition from loading to play at frame 3299. The process exited cleanly. The camera sweep did not run. |

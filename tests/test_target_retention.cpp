@@ -32,6 +32,7 @@ struct Texture {   // (the fields the pass and finalized_obsolete read)
     uint32_t levels = 1, layers = 1, depth = 1, width = 0, height = 0, id = 0, release_gen = 0;
     int nvn_format = 0;
     bool gpu_written = false, released = false;
+    uint64_t astc_upload_us = 0;
     bool flush_ok = true;   // (flushable(): its texels can be written back)
 };
 using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
@@ -49,12 +50,16 @@ void memory_written_runs(uint64_t guest, uint64_t size, uint32_t gen, Ranges& ou
 }
 uint64_t dead_min_unused_presents() { return 1; }
 void logf(const char*, ...) {}
+bool env_on(const char*) { return false; }
+struct { int facts = 0; } dev;
+namespace policy_rule { bool windows_vega_compat(int) { return false; } }
 
 #include OBSOLETE   // (finalized_obsolete, as the source has it)
 
 /// The pass's choice at one present (the text cut from texture_frame, with the locals it reads before it)
 std::vector<Texture*> choose(uint64_t completed, bool sweep, uint64_t budget) {
     const bool known = true;
+    const int pool_pressure = 0;
     const uint64_t used = 1ull << 30, allowed = 8ull << 30;   // (far from the driver's limit: keep_rendered's 3600 presents)
     const uint64_t evict_to = 0, rule_to = 0, hold_to = 0;
 #include CUT

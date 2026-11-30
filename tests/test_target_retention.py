@@ -43,7 +43,7 @@ def main():
         d = Path(temp)
         (d / "cut.inc").write_text(cut, encoding="utf-8")
         (d / "obsolete.inc").write_text(obsolete, encoding="utf-8")
-        exe = d / "retention"
+        exe = d / ("retention.exe" if sys.platform == "win32" else "retention")
         subprocess.run([cxx, "-std=c++20", "-O1", "-w", '-DCUT="%s"' % (d / "cut.inc"),
                         '-DOBSOLETE="%s"' % (d / "obsolete.inc"), str(ROOT / "tests" / "test_target_retention.cpp"),
                         "-o", str(exe)], check=True)

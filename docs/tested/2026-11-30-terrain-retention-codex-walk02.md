@@ -1,0 +1,3 @@
+| Date | Build | OS / desktop | GPU / driver | CPU / RAM | Settings | Where | Result |
+|---|---|---|---|---|---|---|---|
+| 2026-11-30 | Red Tunic 5.1.1 host with renderer from 5.1.2 source, terrain eviction enabled | Windows 11 Pro for Workstations 26300, headless | Radeon Vega 1002:15e7, AMD 26.11.2 | Ryzen 5 5625U, 15,738 MB | 1280×720, warmed private cache, `RX_VK_PRECOMPILE=0` | Queued timing run, child Hyrule Field from `castle-gate`, 25 seconds holding the left stick forward | Run `walk-patched`. 316 samples, 12.17 FPS average, 79.1 ms median, 173.7 ms at the 99th percentile, 34 frames over 100 ms. No GPU device loss logged. |
