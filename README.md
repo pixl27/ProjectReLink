@@ -83,7 +83,8 @@ you play, so that every frame lasts the same time on a 100 or 144 Hz display, an
 afterwards. In the game, **Insert** or **F1** opens the same menu, **F11** switches full screen, and **F12** saves a
 screenshot: the game's picture at its output resolution, without the menu or the FPS counter, as a PNG in the game folder's
 `screenshots` folder (a line over the game says where). These three keys can be changed in the menu's Gameplay tab
-(**Menu key**, **Screenshot key**, **Fullscreen key**: F1 to F12, Insert, Pause or Scroll Lock).
+(**Menu key**, **Screenshot key**, **Fullscreen key**: F1 to F12, Insert, Pause or Scroll Lock). A controller's Home button
+opens the menu too, and so do Select and Start pressed together unless **Menu with Select+Start** is off.
 
 **Upscaler** (since 0.7): what scales the 3D up to the screen. The game's own network by default; **AMD FSR 4**, AMD's network,
 on a Radeon RX 6000 or newer with a recent driver, and **AMD FSR 3.1** on any graphics card (AMD's DLLs come with ReLink; the

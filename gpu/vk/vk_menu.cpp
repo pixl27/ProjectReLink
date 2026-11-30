@@ -1,8 +1,9 @@
 // The Insert menu. Drawn on the CPU (GDI text into a bitmap) and copied over the window's image at the last step of a present,
 // so it costs nothing while closed and it never touches the game's picture, nor what frame interpolation sees. Keys: Insert
 // opens and closes it, Up and Down choose, Left and Right change, Esc closes; the game gets no keyboard input while it is open.
-// (relink) A gamepad's Home button, or Select and Start together, opens it too; the D-pad chooses and changes, the bottom
-// face button changes too, the right one closes. The game gets no gamepad input while it is open either.
+// (relink) A gamepad's Home button, or Select and Start together (the Menu with Select+Start row), opens it too; the D-pad
+// chooses and changes, the bottom face button changes too, the right one closes. The game gets no gamepad input while it is
+// open either.
 // Its Controls page binds the Switch's buttons to gamepad inputs and keys.
 // (relink) The mouse is free while it is open (the window lets it go: WM_APP + 8, host/display.c and
 // host/posix/display_sdl.c): the row under the cursor is selected, a click on a tab shows it, on a value's left or right
@@ -622,6 +623,8 @@ MENU_HINTS(hn_cycle_items, 0, "R and L open the item row (or the wheel) only.",
            "+Bombs, and the hookshot, hammer, slingshot and boomerang too.")
 MENU_HINTS(hn_audio_output, 0, "5.1 when the default output device has 5.1 or more speakers, else stereo.",
            "Stereo, whatever the device has.", "5.1, whatever the device has. Mixed down on stereo speakers.")
+MENU_HINTS(hn_menu_chord, 0, "Select and Start go to the game only; open the menu with Home or the Menu key.",
+           "Select and Start together open the menu, as Home does.")
 MENU_HINTS(hn_background, 0, "Only while the game's window has the focus.",
            "Also behind other windows, for streaming or other apps. The keyboard and mouse still need the game's window.")
 MENU_HINTS(hn_mousecam, 0, "The mouse stands in for the right stick, with its curve and top speed.",
@@ -738,6 +741,9 @@ Row rows[] = {
     {TAB_GAMEPLAY, "Menu key", &opts.key_menu, 0, kHotkeyNone - 1, 1, tx_hotkey,
      "The key that opens and closes this menu. A controller's Home button, or Select and Start together, opens it too.",
      hn_hotkey, false, true},
+    {TAB_GAMEPLAY, "Menu with Select+Start", &opts.menu_chord, 0, 1, 1, tx_onoff,
+     "Whether pressing a controller's Select and Start together opens this menu. Its Home button always does.",
+     hn_menu_chord, false, true},
     {TAB_GAMEPLAY, "Screenshot key", &opts.key_shot, 0, kHotkeyNone, 1, tx_hotkey,
      "Saves a picture of the game, without this menu, in the game folder's screenshots folder.", hn_hotkey, false, true},
     {TAB_GAMEPLAY, "Fullscreen key", &opts.key_full, 0, kHotkeyNone, 1, tx_hotkey,
@@ -1032,6 +1038,7 @@ const char* ini_key(const Row& r) {
     if (r.value == &opts.upscale) return "upscaling";
     if (r.value == &opts.dlss) return "dlss";   // (as opts.dlss and RX_VK_DLSS)
     if (r.value == &opts.up_sharpness) return "upscaler_sharpness";   // (relink, 0.7.9.3: the Sharpness row under DLSS or FSR)
+    if (r.value == &opts.menu_chord) return "menu_select_start";   // (relink: no '+' in the file's key)
     static char k[32];
     size_t n = 0;
     for (const char* p = r.name; *p && n + 1 < sizeof k; p++) k[n++] = *p == ' ' ? '_' : (char)tolower(*p);
@@ -3836,12 +3843,12 @@ void menu_tick() {
     // its key in the menu (the key is that control's then)
     if (hotkey_vk(opts.key_shot) && host && host->take_key_press && host->take_key_press(hotkey_vk(opts.key_shot)) && mine && !listening)
         screenshot_want.store(true, std::memory_order_relaxed);
-    // (relink) the gamepads, by position: Home, or Select and Start together, as Insert; the D-pad as the arrows,
-    // the bottom face button as Enter, the right one as Esc (not while a binding waits for its button)
+    // (relink) the gamepads, by position: Home, or Select and Start together (unless Menu with Select+Start is off), as
+    // Insert; the D-pad as the arrows, the bottom face button as Enter, the right one as Esc (not while a binding waits for its button)
     static uint32_t pad_held = 0;
     const uint32_t raw = mine && host && host->pad_raw ? host->pad_raw() : 0, pad_press = raw & ~pad_held;
     const uint32_t chord = 1u << HOS_PAD_BACK | 1u << HOS_PAD_START;
-    const bool chord_now = (raw & chord) == chord && (pad_held & chord) != chord;
+    const bool chord_now = opts.menu_chord && (raw & chord) == chord && (pad_held & chord) != chord;
     pad_held = raw;
     auto pad = [&](int p) { return listening != 1 && (pad_press >> p & 1) != 0; };
     if (pad(HOS_PAD_GUIDE) || chord_now) press[0] = true;
