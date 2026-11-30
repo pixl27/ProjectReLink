@@ -156,6 +156,7 @@ public partial class MainWindow
                 },
             },
         });
+        BuildSaveRows();
         // (the prepared shaders deleted, prepared again at the next start: objects drawn white or wrong after a start that
         // crashed while it prepared them)
         var reprepare = new Button { Style = St("Link"), Content = L("Préparer de nouveau…", "Prepare again…"), HorizontalAlignment = HorizontalAlignment.Left };
