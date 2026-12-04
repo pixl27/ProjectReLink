@@ -42,13 +42,23 @@ void main() {
             return;
         }
         const vec3 d = imageLoad(delta, g).rgb;
-        vec3 p = vec3(0.0);   // (no difference of the frame before: all of this one's counts as changed)
+        // (relink, issue 198) the frame before's difference around where the pixel was, 3 x 3 texels, and the closest of them:
+        // the upscalers' jitter moves the edges of what the blended draws add (a lit room's light pools and shafts) by under a
+        // pixel each frame, and one sample there counted that as change: the mask flickered over still rooms and DLSS / FSR
+        // dropped their history there (indoor lighting glimmering since 0.7.9.3). Navi, flames and sparks move more than that.
+        float v = max(max(abs(d.r), abs(d.g)), abs(d.b));   // (no difference of the frame before: all of this one's counts as changed)
         if (imageLoad(flags, ivec2(2 + int((pc.frame - 1u) & 1u), 0)).x == pc.frame - 1u) {
-            const vec2 at = (vec2(g) + 0.5 + imageLoad(motion, g).xy) / vec2(pc.size);
-            if (all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0)))) p = textureLod(scene, at, 0.0).rgb;
+            const vec2 texel = 1.0 / vec2(pc.size);
+            const vec2 at = (vec2(g) + 0.5 + imageLoad(motion, g).xy) * texel;
+            if (all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0)))) {
+                v = 1e9;   // (where something left, the frame before's difference is there and none is now: still a change)
+                for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++) {
+                        const vec3 c = abs(d - textureLod(scene, at + vec2(x, y) * texel, 0.0).rgb);
+                        v = min(v, max(max(c.r, c.g), c.b));
+                    }
+            }
         }
-        const vec3 c = abs(d - p);
-        const float v = max(max(c.r, c.g), c.b);
         imageStore(mask, g, vec4(clamp((v - pc.lo) / max(pc.hi - pc.lo, 1e-4), 0.0, 1.0) * pc.most));
     } else if (pc.mode == 4) {
         const float m = imageLoad(mask, g).r;
