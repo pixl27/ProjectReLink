@@ -82,7 +82,8 @@ def damaged(path):
 def scan(tex, names, memo):
     """The damaged ones of `names`. A file found intact is remembered in `memo` with its size and time, and not read again
     while they stay the same: the first check of a dump reads every file's block headers (a minute or two on a slow disk,
-    eight files at once), the later ones only ask for sizes and times"""
+    eight files at once), the later ones only ask for sizes and times. tex: the Tex folder (the names without .bntx.zs), or
+    a dict of name -> path (the files outside Tex)"""
     from concurrent.futures import ThreadPoolExecutor
     known = {}
     try:
@@ -93,12 +94,13 @@ def scan(tex, names, memo):
     except (OSError, ValueError):
         known = {}
     stats = {}
+    path = (lambda n: os.path.join(tex, n + ".bntx.zs")) if isinstance(tex, str) else tex.get
     for n in names:
-        st = os.stat(os.path.join(tex, n + ".bntx.zs"))
+        st = os.stat(path(n))
         stats[n] = (st.st_size, st.st_mtime_ns)
     todo = [n for n in names if known.get(n) != stats[n]]
     with ThreadPoolExecutor(8) as ex:
-        results = dict(zip(todo, ex.map(lambda n: damaged(os.path.join(tex, n + ".bntx.zs")), todo)))
+        results = dict(zip(todo, ex.map(lambda n: damaged(path(n)), todo)))
     bad = {n for n in todo if results[n]}
     try:
         os.makedirs(os.path.dirname(memo), exist_ok=True)
@@ -152,6 +154,33 @@ def stand_in(romfs, bad, good):
     return z, len(fixed)
 
 
+def report(out, checked, bad, made, left, other_bad):
+    """README.txt for the player (none when nothing is damaged) and dump_state.txt for the launcher (always: its Storage page says
+    what the check found)"""
+    os.makedirs(out, exist_ok=True)
+    readme = os.path.join(out, "README.txt")
+    if bad or other_bad:
+        with open(readme, "w", encoding="utf-8", newline="\r\n") as f:
+            f.write("Dump repair, made by tools/dump_repair.py from this game folder's own files.\n\n")
+            if bad:
+                f.write("This copy of the game holds %d damaged texture file(s). Stand-ins, each an intact relative under the "
+                        "damaged file's name:\n" % len(bad)
+                        + "".join("  Tex/%s  <-  %s\n" % p for p in made)
+                        + ("\nDamaged, with no stand-in (what uses them can look black, blurry or be missing):\n"
+                           + "".join("  Tex/%s  (%s)\n" % p for p in left) if left else ""))
+            if other_bad:
+                f.write(("\n" if bad else "") +
+                        "Damaged files outside Tex, which have no stand-in. The game can stop loading where it needs one (a "
+                        "black screen at the start, an area that never loads):\n" + "".join("  %s\n" % n for n in other_bad))
+            f.write("\nThe real files only come back with a new dump of the game; this folder can then be deleted.\n")
+    elif os.path.exists(readme):
+        os.remove(readme)
+    with open(os.path.join(out, "dump_state.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("checked=%d\ntextures_damaged=%d\nstand_ins=%d\nno_stand_in=%d\nother_damaged=%d\n" %
+                (checked, len(bad), len(made), len(left), len(other_bad)))
+        f.writelines("other=%s\n" % n for n in other_bad)
+        f.writelines("texture=%s\n" % b for b, _ in left)
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if len(args) != 2:
@@ -167,14 +196,26 @@ def main():
     names = sorted(n[:-8] for n in os.listdir(tex) if n.endswith(".bntx.zs"))
     found = scan(tex, names, os.path.join(out, "checked.txt"))
     bad = [n for n in names if n in pretend or n in found]
+    # (issue 217) the game's other compressed files too: a damaged one has no stand-in, and one the game reads at its start
+    # keeps it loading for ever behind a black screen (the startup logo never finishes). Said in README.txt and dump_state.txt
+    others = {}
+    for root, dirs, files in os.walk(romfs):
+        dirs.sort()
+        rel = os.path.relpath(root, romfs).replace(os.sep, "/")
+        for f in sorted(files):
+            if f.endswith(".zs") and not (rel == "Tex" and f.endswith(".bntx.zs")):
+                others[f if rel == "." else rel + "/" + f] = os.path.join(root, f)
+    other_found = scan(others, sorted(others), os.path.join(out, "checked_other.txt"))
+    other_bad = sorted(n for n in others if n in pretend or n in other_found)
     out_tex = os.path.join(out, "romfs", "Tex")
     have = sorted(n[:-8] for n in os.listdir(out_tex) if n.endswith(".bntx.zs")) if os.path.isdir(out_tex) else []
     if not bad:
         for n in have:   # (a new dump: the stand-ins of the old one go)
             os.remove(os.path.join(out_tex, n + ".bntx.zs"))
-        if have and os.path.exists(os.path.join(out, "README.txt")):
-            os.remove(os.path.join(out, "README.txt"))
-        print("this dump needs no repair (%d texture files checked)" % len(names))
+        report(out, len(names) + len(others), [], [], [], other_bad)
+        print("this dump needs no texture repair (%d texture files checked)" % len(names))
+        if other_bad:
+            print("damaged outside Tex, with no stand-in: %s" % ", ".join(other_bad))
         return
     table = size_table(romfs)
     size_of = {n: table.get(zlib.crc32(("Tex/%s.bntx" % n).encode()) & 0xffffffff) for n in names}
@@ -217,18 +258,12 @@ def main():
     for n in have:   # (stand-ins of textures that are intact now, or have none any more)
         if n not in {m[0] for m in made}:
             os.remove(os.path.join(out_tex, n + ".bntx.zs"))
-    os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "README.txt"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write("Dump repair, made by tools/dump_repair.py from this game folder's own files.\n\n"
-                "This copy of the game holds %d damaged texture file(s). Stand-ins, each an intact relative under the damaged "
-                "file's name:\n" % len(bad)
-                + "".join("  Tex/%s  <-  %s\n" % p for p in made)
-                + ("\nDamaged, with no stand-in (what uses them can look black, blurry or be missing):\n"
-                   + "".join("  Tex/%s  (%s)\n" % p for p in left) if left else "")
-                + "\nThe real files only come back with a new dump of the game; this folder can then be deleted.\n")
+    report(out, len(names) + len(others), bad, made, left, other_bad)
     areas = sorted({re.sub(r"^RBake_Scene_(.+?)_G\d?_.*$", r"\1", b) for b, _ in left if b.startswith("RBake_Scene_")})
     print("this dump holds %d damaged texture file(s): %d with a stand-in, %d without%s" % (
         len(bad), len(made), len(left), (" (baked lighting of: %s)" % ", ".join(areas)) if areas else ""))
+    if other_bad:
+        print("damaged outside Tex, with no stand-in: %s" % ", ".join(other_bad))
     print("written: " + out)
 
 

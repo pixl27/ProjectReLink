@@ -53,6 +53,7 @@
                   </Border>
                 </DockPanel>
               </RadioButton>
+              <RadioButton x:Name="NavStorage" Style="{StaticResource Nav}" GroupName="Nav" Checked="NavChanged" Tag="&#xEDA2;" BorderBrush="{DynamicResource Blue}"/>
             </StackPanel>
           </StackPanel>
           <StackPanel DockPanel.Dock="Bottom">
@@ -251,6 +252,21 @@
               <Button x:Name="ModsOpenFolder" Style="{StaticResource Link}" Foreground="{DynamicResource Green}" Margin="0,0,22,0" Click="OpenModsFolder"/>
               <Button x:Name="ModsRebuild" Style="{StaticResource Link}" Foreground="{DynamicResource Green}" Visibility="Collapsed" Click="RebuildClick"/>
             </WrapPanel>
+          </Grid>
+
+          <!-- Storage: what the game and ReLink keep on the PC, the copy of the game's state, moving the game, uninstalling (StoragePage.cs) -->
+          <Grid x:Name="StorageView" Visibility="Collapsed">
+            <Grid.Resources>
+              <StaticResource x:Key="Accent" ResourceKey="Blue"/><StaticResource x:Key="AccentTint" ResourceKey="BlueTint"/><StaticResource x:Key="AccentEdge" ResourceKey="BlueEdge"/>
+            </Grid.Resources>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+            <Border Style="{StaticResource Strip}" Background="{DynamicResource Blue}" HorizontalAlignment="Left">
+              <TextBlock x:Name="StorageTitle" FontWeight="Bold" FontSize="16" Foreground="White"/>
+            </Border>
+            <TextBlock x:Name="StorageIntro" Grid.Row="1" Style="{StaticResource Body}" Margin="2,10,0,8"/>
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel x:Name="StorageList" Margin="0,0,10,0"/>
+            </ScrollViewer>
           </Grid>
 
           <Grid x:Name="HomeView" Visibility="Collapsed">
