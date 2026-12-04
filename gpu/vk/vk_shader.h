@@ -64,6 +64,10 @@ struct Program {
     uint32_t fallback_payload_words = 0;
     uint32_t fallback_task_threads = 1;             // (mesh workgroups one task workgroup may start)
     std::vector<VkPipeline> fallback_compute;       // (per stage: the mesh program's dispatches)
+    // (relink, issue 242) fallback_compute's build for a draw, on a worker: 0 not asked, 1 queued or built (vk_draw.cpp
+    // fallback_compute_ready); fallback_job_ready is set once the job has run
+    std::atomic<int> fallback_job{0};
+    std::atomic<bool> fallback_job_ready{false};
     // What the translator was told about the bound textures (when it asked: most texture instructions carry their
     // type themselves), by stage and texture descriptor: the variant stands while the textures still answer the same
     struct Answer {

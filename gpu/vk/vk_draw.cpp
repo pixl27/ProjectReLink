@@ -6677,6 +6677,48 @@ bool fallback_compute_pipelines(Program& p) {
     return true;
 }
 
+/// (relink, issue 242) Whether a mesh fallback program's compute pipelines are there for its draw. A program met for the first
+/// time had them compiled right here, on the recording thread: the scarecrow of the Shadow Temple stood the whole game 8 s on an
+/// RX 6600 XT ("fallback: stage 1 of ff43239e26f26288 compiled in 8007 ms", the game reading no controller for 8.0 s), and a
+/// player whose driver took longer was left in the ocarina's pose for good. They are now built on a worker (ahead of the others:
+/// a draw waits on them); the draw waits for them a few milliseconds a frame at most (RX_VK_FALLBACK_WAIT_MS, 8), the same budget
+/// as the other pipelines', and is left out of its frame until they are made (the object shows a few frames later).
+/// RX_VK_FALLBACK_SYNC=1: compiled at the draw, as before
+std::atomic<int64_t> st_fallback_left_out{0};
+bool fallback_compute_ready(Program& p) {
+    static const bool sync = getenv("RX_VK_FALLBACK_SYNC") && atoi(getenv("RX_VK_FALLBACK_SYNC")) != 0;
+    if (sync) return fallback_compute_pipelines(p);
+    if (!p.fallback_job_ready.load(std::memory_order_acquire)) {
+        int expected = 0;
+        if (p.fallback_job.compare_exchange_strong(expected, 1)) {
+            Program* pp = &p;
+            jobs_push([pp] {
+                fallback_compute_pipelines(*pp);
+                pp->fallback_job_ready.store(true, std::memory_order_release);   // (the worker calls jobs_notify after the job)
+            }, true, &p.fallback_job_ready);
+        }
+        static const int wait_ms = getenv("RX_VK_FALLBACK_WAIT_MS") ? std::max(0, atoi(getenv("RX_VK_FALLBACK_WAIT_MS"))) : 8;
+        static thread_local uint64_t wait_frame = ~0ull;
+        static thread_local double waited_ms = 0;
+        if (texture_frame_no() != wait_frame) wait_frame = texture_frame_no(), waited_ms = 0;
+        const double left = wait_ms - waited_ms;
+        if (left > 0) {
+            const auto t0 = std::chrono::steady_clock::now();
+            jobs_wait_until(p.fallback_job_ready, t0 + std::chrono::microseconds((int64_t)(left * 1000)));
+            waited_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
+        if (!p.fallback_job_ready.load(std::memory_order_acquire)) {
+            const int64_t n = ++st_fallback_left_out;
+            static std::atomic<int> told{0};
+            if (told.load(std::memory_order_relaxed) < 32 && told++ < 32)
+                logf("vk: fallback: a draw of %016llx left out while its compute pipelines are made on a worker (%lld so far)",
+                     (unsigned long long)p.key, (long long)n);
+            return false;
+        }
+    }
+    return fallback_compute_pipelines(p);   // (made, or failed: answered at once)
+}
+
 /// (relink, issue 640, RX_VK_LOG_FALLBACK=1) What the fallback's mesh draws ask for against what their batches run: task workgroups
 /// (or mesh workgroups without a task) asked and runnable, the draws cut, the indirect draws' entries past the first. An indirect
 /// draw's count is read from guest memory as the CPU sees it (the GPU's culling may have written another since), which is also what
@@ -6827,7 +6869,7 @@ bool fallback_record(VkCommandBuffer cmd, Program& p, const DrawArgs& d) {
         return false;
     }
     FallbackBuffers* f = nullptr;
-    if (!fallback_buffers_of(p, f) || !fallback_compute_pipelines(p)) return false;
+    if (!fallback_buffers_of(p, f) || !fallback_compute_ready(p)) return false;
     const uint32_t capacity = Shader::Backend::SPIRV::MESH_FALLBACK_CAPACITY;
     FallbackPlan plan;
     plan.f = f;
