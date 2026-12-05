@@ -57,7 +57,11 @@ public partial class MainWindow : Window
             try { DragMove(); } catch (InvalidOperationException) { }
         };
         Drop += Dropped;
-        Loaded += (_, _) => Start();
+        Loaded += (_, _) =>
+        {
+            Start();
+            if (!snapshot) pad = new Gamepad(this, PadPage, PadTab, PadBack, () => { if (MainButton.IsVisible && MainButton.IsEnabled) MainClick(MainButton, new RoutedEventArgs()); });
+        };
         Closing += (_, _) => Native.RestoreRefresh();
         Activated += (_, _) => { if (view == View.Home && game == null && !snapshot) ShowMods(); };   // (mods added while it was open)
         AppDomain.CurrentDomain.UnhandledException += (_, _) => Native.RestoreRefresh();
@@ -228,6 +232,35 @@ public partial class MainWindow : Window
     /// takes the mouse and the release with it)
     void LooksClick(object sender, MouseButtonEventArgs e) { e.Handled = true; TabDisplay.IsChecked = true; NavOptions.IsChecked = true; }
     void MovesClick(object sender, MouseButtonEventArgs e) { e.Handled = true; TabSmooth.IsChecked = true; NavOptions.IsChecked = true; }
+
+    // ---- the pad (Gamepad.cs) ----
+    Gamepad? pad;
+
+    /// LB / RB: the previous / next page of the side
+    void PadPage(int step)
+    {
+        if (!NavPanel.IsEnabled) return;
+        var pages = new[] { NavHome, NavOptions, NavMods }.Where(n => n.IsVisible && n.IsEnabled).ToList();
+        if (pages.Count == 0) return;
+        var at = pages.FindIndex(n => n.IsChecked == true);
+        pages[((at < 0 ? 0 : at + step) % pages.Count + pages.Count) % pages.Count].IsChecked = true;
+    }
+
+    /// LT / RT: the previous / next tab of the options
+    void PadTab(int step)
+    {
+        if (NavOptions.IsChecked != true) return;
+        var tabs = new[] { TabDisplay, TabSmooth, TabGame, TabControls }.Where(t => t.IsVisible && t.IsEnabled).ToList();
+        if (tabs.Count == 0) return;
+        var at = tabs.FindIndex(t => t.IsChecked == true);
+        tabs[((at + step) % tabs.Count + tabs.Count) % tabs.Count].IsChecked = true;
+    }
+
+    /// B: back to Home from the options or the mods
+    void PadBack()
+    {
+        if (NavHome.IsChecked != true && NavPanel.IsEnabled && NavHome.IsVisible) NavHome.IsChecked = true;
+    }
 
     void MainClick(object sender, RoutedEventArgs e)
     {

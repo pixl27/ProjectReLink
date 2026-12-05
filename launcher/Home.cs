@@ -426,6 +426,7 @@ public partial class MainWindow
     void ShowSettings()
     {
         loading = true;
+        ShowSteamRow();
         Fullscreen.IsChecked = s.Fullscreen != 0;
         Display60.IsChecked = s.Display60;
         Pick(FpsCounterGroup, s.FpsCounter);

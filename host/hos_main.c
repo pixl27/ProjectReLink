@@ -1049,6 +1049,27 @@ static _Thread_local uint64_t flight_pose_actor;
 static _Thread_local float flight_transform_yaw;
 static int64_t flight_player_seen;
 
+/* (relink) The area of the Travel page's list Link is in (oot_tp_areas: the map he entered is a place's), told to the menu
+   (OOT_TP_AREA_ID) each time the map changes, -1 for a map no place is in; the Discord status shows it (gpu/vk/vk_discord.cpp).
+   Read once a second, whatever the Travel page's pictures. */
+static void oot_area_tick(Ctx *c, int64_t now) {
+    void rx_option_set(int id, int value);
+    static char banc[64];
+    static int64_t next;
+    char now_banc[64];
+    if (now < next) return;
+    next = now + 1000000000LL;
+    if (!oot_gamedata_string(c, 0x1d6189dau, now_banc, sizeof now_banc) || !now_banc[0] || !strcmp(now_banc, banc)) return;
+    snprintf(banc, sizeof banc, "%s", now_banc);
+    int area = -1;
+    for (int i = 0; i < OOT_TP_PLACES && area < 0; i++) {
+        if (strcmp(oot_tp_places[i].banc, banc)) continue;
+        for (int a = 0; a < (int)(sizeof oot_tp_areas / sizeof oot_tp_areas[0]); a++)
+            if (i >= oot_tp_areas[a].first && i < oot_tp_areas[a].first + oot_tp_areas[a].count) area = a;
+    }
+    rx_option_set(OOT_TP_AREA_ID, area);
+}
+
 /* The Teleport places' screenshots (gpu/vk/vk_menu.cpp): the place of this map nearest Link is the one a retake takes
    (OOT_TP_MAP_ID); once Link has stayed 3 s within OOT_PLACE_NEAR of the same place, with no map loading and no event
    playing, the menu is told (OOT_TP_CAPTURE_ID) and takes the picture if it has none of that place yet. Told again only
@@ -1123,6 +1144,7 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
     if (!action) action = __atomic_exchange_n(&hos_oot_live_action, 0, __ATOMIC_RELAXED);
     oot_teleport_followup(c);
     oot_inventory_refresh(c, now);
+    oot_area_tick(c, now);             /* (relink: the area Link is in, for the Discord status) */
     oot_capture_tick(c, actor, now);   /* (relink: the Travel page's pictures) */
     if (action >= OOT_CHEAT_ITEM_ACTION && action < OOT_CHEAT_ITEM_ACTION + 256 * (int)OOT_ITEM_COUNT) {
         oot_inventory_edit(c, action);

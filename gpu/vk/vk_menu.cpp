@@ -745,6 +745,8 @@ Row rows[] = {
     {TAB_GAMEPLAY, "Menu look", &opts.menu_dark, 0, 1, 1, tx_menu_look,   // (relink: cart::set_look; the launcher's look sets it too)
      "The colours of this menu: the cream label, or the same cartridge in dark. The launcher's own look row sets it too.",
      nullptr, false, true},
+    {TAB_GAMEPLAY, "Discord status", &opts.discord, 0, 1, 1, tx_onoff,   // (relink: vk_discord.cpp)
+     "While Discord runs on this PC, your profile shows that you play, where Link is and for how long.", nullptr, false, true},
 
     // Controls (17 rows)
     {TAB_CONTROLS, "Controller in background", &opts.pad_background, 0, 1, 1, tx_onoff,
@@ -968,7 +970,7 @@ const char* row_group(int i, int* place) {
         {"Volume", "SOUND", 1}, {"Audio output", "SOUND", 1}, {"Microphone", "SOUND", 1},
         {"Item wheel", "ITEMS", 2}, {"Cycle items", "ITEMS", 2},
         {"Menu key", "KEYBOARD", 3}, {"Screenshot key", "KEYBOARD", 3}, {"Fullscreen key", "KEYBOARD", 3},
-        {"Menu look", "MORE", 4}, {"Quit game", "MORE", 4}, {"Cheats", "MORE", 4},
+        {"Menu look", "MORE", 4}, {"Discord status", "MORE", 4}, {"Quit game", "MORE", 4}, {"Cheats", "MORE", 4},
         {"Controller in background", "PAD", 0}, {"Rumble strength", "PAD", 0}, {"Left stick dead zone", "PAD", 0},
         {"Right stick dead zone", "PAD", 0}, {"Layout preset", "PAD", 0}, {"Button prompts", "PAD", 0}, {"Controls", "PAD", 0},
         {"Mouse camera", "MOUSE", 1}, {"Mouse sensitivity", "MOUSE", 1}, {"Invert mouse vertical", "MOUSE", 1},
@@ -3712,6 +3714,7 @@ void menu_option_set(int id, int value) {
         if (link_age.exchange(value, std::memory_order_relaxed) != value && page == 6) menu_refresh = true;
         return;
     }
+    if (id == OOT_TP_AREA_ID) return discord_area(value);   // (relink: the area Link is in, vk_discord.cpp)
     if (id == OOT_TP_MAP_ID) return teleport_map_now.store(value, std::memory_order_relaxed);   // (relink: the place nearest Link)
     if (id == OOT_TP_CAPTURE_ID) {   // (relink: Link stayed near a place: its picture wanted when it has none)
         if (value >= 0 && value < OOT_TP_PLACES) {
@@ -3798,6 +3801,7 @@ void warm_up() {
 }
 
 void menu_tick() {
+    discord_tick();   // (relink: the Discord status, vk_discord.cpp)
     fullscreen_tick();
     warm_up();
     {   // (relink) V-Sync changed: the swapchain made again at its next present, in the mode it now asks for (vk_main.cpp)

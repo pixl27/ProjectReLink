@@ -442,6 +442,34 @@ static const char *manifest_url(void) {
     return u;
 }
 
+/* (portable ReLink) A folder holding portable.txt at or above dir (the launcher's base\versions\<tag>\ReLink, the game's
+   base\Game, or the folder the setup was started from): ReLink's own folder is that one instead of %LOCALAPPDATA%\ReLink. */
+static int find_portable(const wchar_t *dir, wchar_t *out) {
+    wchar_t d[MAX_PATH], probe[MAX_PATH];
+    wcsncpy(d, dir, MAX_PATH - 1), d[MAX_PATH - 1] = 0;
+    for (int up = 0; up < 5 && d[0]; up++) {
+        size_t n = wcslen(d);
+        while (n > 3 && (d[n - 1] == L'\\' || d[n - 1] == L'/')) d[--n] = 0;
+        swprintf(probe, MAX_PATH, L"%ls\\portable.txt", d);
+        if (GetFileAttributesW(probe) != INVALID_FILE_ATTRIBUTES) {
+            wcscpy(out, d);
+            return 1;
+        }
+        wchar_t *slash = wcsrchr(d, L'\\');
+        if (!slash || slash - d < 2) break;
+        *slash = 0;
+    }
+    return 0;
+}
+
+/* ReLink's own folder: the portable one (at or above dir), else %LOCALAPPDATA%\ReLink */
+static int relink_base(const wchar_t *dir, wchar_t *out) {
+    if (dir && find_portable(dir, out)) return 1;
+    if (SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, out) != S_OK) return 0;
+    wcscat(out, L"\\ReLink");
+    return 1;
+}
+
 static DWORD WINAPI work(LPVOID unused) {
     (void)unused;
     /* (--repair, from the builder's Repair button: every part checked again and the version unpacked anew, after the builder that
@@ -454,8 +482,13 @@ static DWORD WINAPI work(LPVOID unused) {
         Sleep(2000);
     }
     wchar_t base[MAX_PATH], downloads[MAX_PATH];
-    if (SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, base) != S_OK) fail(L"No local application data folder.");
-    wcscat(base, L"\\ReLink");
+    {   /* (a portable.txt beside this setup, or above it: the portable ReLink there) */
+        wchar_t here[MAX_PATH];
+        GetModuleFileNameW(NULL, here, MAX_PATH);
+        wchar_t *slash = wcsrchr(here, L'\\');
+        if (slash) *slash = 0;
+        if (!relink_base(here, base)) fail(L"No local application data folder.");
+    }
     {   /* (RELINK_SETUP_BASE=<folder>: install there instead, for testing installs and updates without touching the real one) */
         const wchar_t *tb = _wgetenv(L"RELINK_SETUP_BASE");
         if (tb && *tb) wcsncpy(base, tb, MAX_PATH - 1), base[MAX_PATH - 1] = 0;
@@ -675,16 +708,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 /* (launch mode) "ReLink.exe" in a game folder (nx2/make_game.py puts this file there under that name): the installed
    builder opened as the game's launcher (--launch <that folder>: Play, and Update when a newer release is out), at once, with no
    window, download or network of its own. With no builder installed yet, the setup runs as usual and then opens the launcher. */
-static int launch_installed(const wchar_t *args) {
+static int launch_installed(const wchar_t *args, const wchar_t *game) {
     wchar_t base[MAX_PATH], cur[MAX_PATH], exe[MAX_PATH], dir[MAX_PATH], cmd[4096];
-    if (SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, base) != S_OK) return 0;
+    if (!relink_base(game, base)) return 0;   /* (a game inside a portable ReLink's folder: that ReLink) */
     char tag[128] = "";
-    swprintf(cur, MAX_PATH, L"%ls\\ReLink\\versions\\current.txt", base);
+    swprintf(cur, MAX_PATH, L"%ls\\versions\\current.txt", base);
     read_small(cur, tag, sizeof tag);
     if (!tag[0]) return 0;
     wchar_t wtag[128];
     MultiByteToWideChar(CP_UTF8, 0, tag, -1, wtag, 128);
-    swprintf(dir, MAX_PATH, L"%ls\\ReLink\\versions\\%ls\\ReLink", base, wtag);
+    swprintf(dir, MAX_PATH, L"%ls\\versions\\%ls\\ReLink", base, wtag);
     swprintf(exe, MAX_PATH, L"%ls\\ReLink.exe", dir);
     if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) return 0;
     swprintf(cmd, 4096, L"\"%ls\" %ls", exe, args);
@@ -711,7 +744,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
             /* (only beside a game: a setup someone renamed ReLink.exe, in Downloads, is still the setup) */
             if (GetFileAttributesW(game) != INVALID_FILE_ATTRIBUTES) {
                 swprintf(g_cmdline, 2047, L"--launch \"%ls\"", self);
-                if (launch_installed(g_cmdline)) return 0;
+                if (launch_installed(g_cmdline, self)) return 0;
                 /* (no launcher installed on this PC: the game itself, at once; nothing is downloaded to show a Play button) */
                 swprintf(cmd, MAX_PATH + 4, L"\"%ls\"", game);
                 STARTUPINFOW si = {sizeof si};
@@ -725,7 +758,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
                 return 1;
             }
         }
-        if (wcsstr(g_cmdline, L"--launch") && launch_installed(g_cmdline)) return 0;
+        if (wcsstr(g_cmdline, L"--launch") && launch_installed(g_cmdline, NULL)) return 0;
     }
     INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_PROGRESS_CLASS};
     InitCommonControlsEx(&icc);
