@@ -11,7 +11,29 @@ namespace ReLink;
 /// of the game files is what updates build from.
 static class Storage
 {
-    public static string Base => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReLink");
+    public static string Base => PortableBase ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReLink");
+
+    /// Portable ReLink: a folder holding portable.txt at or above this app (the setup puts the app in base\versions\tag\ReLink).
+    /// Then everything ReLink keeps goes there instead of %LOCALAPPDATA%: the launcher's choices, its updates, the build files, and
+    /// the game too unless the player picks another folder; no shortcut is made unless asked. (A USB stick, or a PC where only one
+    /// folder may be written.)
+    public static readonly string? PortableBase = FindPortable();
+
+    public static bool Portable => PortableBase != null;
+
+    static string? FindPortable()
+    {
+        try
+        {
+            var env = Environment.GetEnvironmentVariable("RELINK_PORTABLE");
+            if (env is { Length: > 2 } && Path.IsPathFullyQualified(env)) return Path.GetFullPath(env).TrimEnd('\\');
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (int i = 0; i < 5 && dir != null; i++, dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "portable.txt"))) return dir.FullName.TrimEnd('\\');
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+        return null;
+    }
 
     /// About what a build leaves in the build files folder (the translated code and its compiled objects): said before the build
     public const long BuildFilesBytes = 4L << 30;

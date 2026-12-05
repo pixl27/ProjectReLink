@@ -94,6 +94,8 @@ struct Options {
     int item_wheel = 0;   // (relink) R or L held shows the item row as a wheel (host/oot_wheel.c, vk_wheel.cpp); HOS_ITEM_WHEEL over it
     int menu_dark = 0;    // (relink) the menu's look (Menu look, saved as menu_look): 0 light, 1 dark (vk_menu.cpp cart::set_look;
                           // the launcher's look row writes it too: launcher/Settings.cs)
+    int discord = 1;      // (relink) the Discord status (Discord status, saved as discord_status): where Link is and the time
+                          // played, shown on the player's Discord profile while Discord runs (vk_discord.cpp); 0 off
     int cycle_items = 0;  // (relink) a tap of R or L changes the ZR item: 0 off (the default: R and L as the game has them),
                           // 1 Last used (the item on ZR before this one), 2 Basic, 3 +Bombs, 4 +Tools (within the ZR item's
                           // group; host/oot_wheel.c cycle_level)
@@ -125,6 +127,10 @@ int menu_player_flight();
 int menu_free_camera();
 int menu_take_cheat_action();
 int menu_item_count(int i);   // (relink) the game side's count of oot_cheat_items.h's item i, -1 unknown: the item wheel's numbers
+/// (relink, vk_discord.cpp) the Discord status: kept up while the game runs (called with each frame shown), and the area of
+/// oot_tp_areas Link is in (OOT_TP_AREA_ID from the game side; -1 none)
+void discord_tick();
+void discord_area(int area);
 int menu_link_age();          // (relink) Link's age as the game side said it: 0 child, 1 adult, -1 unknown
 int menu_take_capture_request();   // (relink, vk_replay.cpp: a place whose picture the Travel page wants now, -1 none)
 void menu_store_capture(int place, const uint8_t* rgba, uint32_t w, uint32_t h);   // (that picture, RGBA: to the picture worker)

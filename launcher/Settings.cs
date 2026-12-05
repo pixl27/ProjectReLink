@@ -175,7 +175,8 @@ sealed class Settings
         return s;
     }
 
-    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games", "ReLink");
+    public static string DefaultFolder => Storage.PortableBase is { } portable ? Path.Combine(portable, "Game")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games", "ReLink");
 
     /// The game's own file and language, read again (the in-game menu may have changed them)
     public void LoadGame()

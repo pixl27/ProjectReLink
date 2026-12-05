@@ -425,7 +425,7 @@ public partial class MainWindow
         compileClock.Reset();
         clock.Start();
         Tick();
-        if (Storage.WorkChosen && !args.Contains("--work")) args.AddRange(new[] { "--work", Storage.Work });   // (the build files where the player chose)
+        if ((Storage.WorkChosen || Storage.Portable) && !args.Contains("--work")) args.AddRange(new[] { "--work", Storage.Work });   // (the build files where the player chose)
         // (NVIDIA DLSS: the player ticked it on the Display page, which accepts NVIDIA's DLSS SDK license; the SDK comes from NVIDIA
         // at each build, only what is missing, into the launcher's own folder, never into the game folder's files shared with others)
         if (s.NvidiaDlss && !args.Contains("--fetch-ngx-sdk")) args.AddRange(new[] { "--fetch-ngx-sdk", "--accept-nvidia-license" });
@@ -639,6 +639,7 @@ public partial class MainWindow
         StartTick.IsChecked = File.Exists(Finder.StartLink);
         DesktopTick.Click += ShortcutsChanged;
         StartTick.Click += ShortcutsChanged;
+        BuildSteamRow();
         StorageNote = new TextBlock { Style = St("RowHint"), Margin = new Thickness(0) };
         FreeLink = new Button { Style = St("Link"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
         FreeLink.Click += FreeSpace;
@@ -651,8 +652,9 @@ public partial class MainWindow
     {
         if (!updating)
         {
-            Finder.Shortcuts(finished, true, true);
-            DesktopTick.IsChecked = StartTick.IsChecked = true;
+            // (portable: nothing on this PC's desktop or Start menu unless the player ticks them)
+            Finder.Shortcuts(finished, !Storage.Portable, !Storage.Portable);
+            DesktopTick.IsChecked = StartTick.IsChecked = !Storage.Portable;
         }
         else Finder.RefreshShortcuts(finished);
         if (Finder.ShortcutError != null) AddLog("shortcut not made: " + Finder.ShortcutError);
@@ -664,6 +666,75 @@ public partial class MainWindow
         NavHome.IsChecked = true;
         ShowHome();
         CheckLatest();
+    }
+
+    TextBlock SteamHint = null!;
+    Button SteamLink = null!;
+
+    /// Options, Game: the game in Steam's library (a non-Steam game, with its pictures), for Big Picture and the Steam Deck's way of
+    /// playing
+    void BuildSteamRow()
+    {
+        SteamHint = new TextBlock { Style = St("RowHint") };
+        SteamLink = new Button { Style = St("Link"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+        SteamLink.Click += AddToSteam;
+        RowsGame.Children.Add(new Border
+        {
+            Style = St("Row"),
+            Child = new StackPanel { Children = { new TextBlock { Text = L("Bibliothèque Steam", "Steam library"), Style = St("RowLabel") }, SteamHint, SteamLink } },
+        });
+        ShowSteamRow();
+    }
+
+    void ShowSteamRow()
+    {
+        var steam = Steam.Folder();
+        var user = Steam.TestUser ?? (steam == null ? null : Steam.UserFolder(steam));
+        var added = user != null && Steam.Added(user);
+        SteamHint.Text = steam == null ? L("Steam n'est pas installé sur ce PC.", "Steam is not installed on this PC.")
+            : user == null ? L("Connectez-vous une fois à Steam, puis revenez ici.", "Sign in to Steam once, then come back here.")
+            : added ? L("Le jeu est dans votre bibliothèque Steam, avec ses images. Il s'ouvre avec les réglages de ReLink.",
+                        "The game is in your Steam library, with its pictures. It starts with ReLink's settings.")
+            : L("Ajoute le jeu comme jeu non-Steam, avec ses images : pratique pour Big Picture et la manette.",
+                "Adds the game as a non-Steam game, with its pictures: handy for Big Picture and controllers.");
+        SteamLink.Content = added ? L("Ajouter à nouveau", "Add again") : L("Ajouter à Steam", "Add to Steam");
+        SteamLink.Visibility = user != null && s != null && Game.Installed(s.Folder) ? Visibility.Visible : Visibility.Collapsed;
+        ShowRowHelp();   // (the help under the page says it again when this row is the selected one)
+    }
+
+    async void AddToSteam(object sender, RoutedEventArgs e)
+    {
+        var steam = Steam.Folder();
+        var user = Steam.TestUser ?? (steam == null ? null : Steam.UserFolder(steam));
+        if (steam == null || user == null || !Game.Installed(s.Folder)) return;
+        var wasRunning = Steam.TestUser == null && Steam.Running;
+        if (wasRunning)
+        {
+            if (MessageBox.Show(this, L("Steam lit sa liste de jeux au démarrage : il doit être fermé pendant l'ajout. Fermer Steam maintenant ? Il sera rouvert ensuite.",
+                                        "Steam reads its game list when it starts: it must be closed while the game is added. Close Steam now? It opens again afterwards."),
+                                Texts.Name, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            SteamLink.IsEnabled = false;
+            SteamHint.Text = L("Fermeture de Steam…", "Closing Steam…");
+            if (!await Steam.Close())
+            {
+                SteamLink.IsEnabled = true;
+                SteamHint.Text = L("Steam ne s'est pas fermé. Quittez-le (menu Steam, Quitter) puis réessayez.", "Steam did not close. Quit it (Steam menu, Exit) and try again.");
+                ShowRowHelp();
+                return;
+            }
+        }
+        try
+        {
+            Steam.Add(user, s.Folder);
+            ShowSteamRow();
+        }
+        catch (Exception ex)
+        {
+            SteamHint.Text = L("Ajout impossible : ", "Could not add it: ") + ex.Message;
+            ShowRowHelp();
+        }
+        SteamLink.IsEnabled = true;
+        if (wasRunning) Steam.Start(steam);
     }
 
     void ShortcutsChanged(object sender, RoutedEventArgs e)
