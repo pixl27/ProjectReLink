@@ -234,8 +234,10 @@ public partial class MainWindow
 
         // the player's own
         Group(L("À vous · jamais supprimé", "Yours · never deleted"), P["saves"].Bytes + P["mods"].Bytes + P["shots"].Bytes);
-        PartRow(P["saves"], max, segs[4], L("Vos parties. La désinstallation les copie d'abord dans vos Documents.", "Your games. Uninstalling copies them to your Documents first."), out var savesBody);
-        Links(savesBody, StorageLink(L("Ouvrir", "Open"), () => OpenSub(folder, Path.Combine("user", "save"), "user")));
+        PartRow(P["saves"], max, segs[4],
+            L("Vos parties. Exportez-les dans un .zip, ou importez celles d'un autre portage ou émulateur (Ryujinx, Eden, Hookshot, Longshot…) : elles remplacent tous vos emplacements, les vôtres étant d'abord copiées à part. La désinstallation les copie dans vos Documents.",
+              "Your games. Export them to a .zip, or import those of another port or emulator (Ryujinx, Eden, Hookshot, Longshot…): they replace all your slots, yours copied aside first. Uninstalling copies them to your Documents."), out var savesBody);
+        SavesRow(savesBody, folder);
         PartRow(P["mods"], max, segs[5], L("Textures, modèles, sons et patchs que vous avez ajoutés.", "Textures, models, sounds and patches you added."), out var modsBody);
         Links(modsBody, StorageLink(L("Ouvrir", "Open"), () => OpenModsFolder(this, new RoutedEventArgs())));
         PartRow(P["shots"], max, segs[6], L("Les captures prises en jeu, et les journaux des derniers lancements (joints aux rapports).", "The pictures taken in the game, and the logs of the last starts (sent with reports)."), out var shotsBody);
