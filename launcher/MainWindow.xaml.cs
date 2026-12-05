@@ -184,7 +184,7 @@ public partial class MainWindow : Window
             if (k == v) Appear(page);
         }
         // (Home shows one of its pages: Home itself when coming back from the install, the build or a problem)
-        if (v == View.Home && NavHome.IsChecked != true && NavOptions.IsChecked != true && NavMods.IsChecked != true) NavHome.IsChecked = true;
+        if (v == View.Home && NavHome.IsChecked != true && NavOptions.IsChecked != true && NavMods.IsChecked != true && NavStorage.IsChecked != true) NavHome.IsChecked = true;
         ShowHomePage();
         ProgressBlock.Visibility = v == View.Build ? Visibility.Visible : Visibility.Collapsed;
         UpdateSide();   // (Sidebar.cs: the side for this page)
@@ -204,12 +204,15 @@ public partial class MainWindow : Window
         var hero = home && NavHome.IsChecked == true;
         var options = home && NavOptions.IsChecked == true;
         var mods = home && NavMods.IsChecked == true;
+        var storage = home && NavStorage.IsChecked == true;
         if (hero && HeroView.Visibility != Visibility.Visible) Appear(HeroView);
         if (options && HomeView.Visibility != Visibility.Visible) Appear(HomeView);
         if (mods && ModsView.Visibility != Visibility.Visible) { ShowModsPage(); Appear(ModsView); }
         HeroView.Visibility = hero ? Visibility.Visible : Visibility.Collapsed;
         HomeView.Visibility = options ? Visibility.Visible : Visibility.Collapsed;
         ModsView.Visibility = mods ? Visibility.Visible : Visibility.Collapsed;
+        if (storage && StorageView.Visibility != Visibility.Visible) { StorageView.Visibility = Visibility.Visible; ShowStoragePage(snapshot); Appear(StorageView); }
+        StorageView.Visibility = storage ? Visibility.Visible : Visibility.Collapsed;
         // (Home's Play is in the sky: the card's goes there; on the options and the mods it stays at hand)
         if (home) UpdateSide();
     }
@@ -304,7 +307,7 @@ public partial class MainWindow : Window
     }
 
     // ================= pictures of the window, for checking it (nothing is run) =================
-    //   ReLink.exe --snapshot out.png --view install|build|update|ready|problem|home|home-update|home-mods|home-building|mods|options|smooth|game|controls|playing
+    //   ReLink.exe --snapshot out.png --view install|build|update|ready|problem|home|home-update|home-mods|home-building|mods|options|smooth|game|controls|storage|playing
 
     void Preview(string what)
     {
@@ -371,6 +374,7 @@ public partial class MainWindow : Window
                 }
                 if (what == "home-mods") ShowMods(preview: 2);
                 if (what is "options" or "smooth" or "game" or "controls") NavOptions.IsChecked = true;
+                if (what == "storage") NavStorage.IsChecked = true;
                 if (what == "smooth") TabSmooth.IsChecked = true;
                 else if (what == "game") TabGame.IsChecked = true;
                 else if (what == "controls") TabControls.IsChecked = true;

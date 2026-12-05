@@ -625,12 +625,9 @@ public partial class MainWindow
     // (the screen that said "ready" said again what Home says; its switches and the space ReLink keeps are in Options, Game)
 
     CheckBox DesktopTick = null!, StartTick = null!;
-    TextBlock StorageNote = null!;
-    Button FreeLink = null!;
-    Border StorageRow = null!;
     bool justBuilt;   // (the sky says what the first start does, until it is made)
 
-    /// Options, Game: the shortcuts as they are, and what ReLink keeps on the PC (once a build has measured it)
+    /// Options, Game: the shortcuts as they are (what ReLink keeps on the PC: the Storage page)
     void BuildShortcutRows()
     {
         SwitchRow(RowsGame, L("Raccourci sur le bureau", "Desktop shortcut"), null, out DesktopTick, out _);
@@ -639,11 +636,6 @@ public partial class MainWindow
         StartTick.IsChecked = File.Exists(Finder.StartLink);
         DesktopTick.Click += ShortcutsChanged;
         StartTick.Click += ShortcutsChanged;
-        StorageNote = new TextBlock { Style = St("RowHint"), Margin = new Thickness(0) };
-        FreeLink = new Button { Style = St("Link"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
-        FreeLink.Click += FreeSpace;
-        StorageRow = new Border { Style = St("Row"), Child = new StackPanel { Children = { StorageNote, FreeLink } }, Visibility = Visibility.Collapsed };
-        RowsGame.Children.Add(StorageRow);
     }
 
     /// The build done: the shortcuts (made at the first install, made again at an update), the folder the launcher's, Home
@@ -671,44 +663,16 @@ public partial class MainWindow
         if (s.Folder.Length > 0) Finder.Shortcuts(s.Folder, DesktopTick.IsChecked == true, StartTick.IsChecked == true);
     }
 
-    /// What ReLink keeps on the PC, said once the game is ready, with the way to let it go
-    async Task ShowStorageUse()
-    {
-        StorageRow.Visibility = Visibility.Collapsed;
-        var (total, freeable) = await Task.Run(Storage.Measure);
-        if (total < 100L << 20) return;
-        var where = Storage.WorkChosen ? L($"{Storage.Base} et {Storage.Work}", $"{Storage.Base} and {Storage.Work}") : Storage.Base;
-        StorageNote.Text = freeable >= 100L << 20
-            ? L($"ReLink garde {Bytes(total)} sur ce PC ({where}). {Bytes(freeable)} ne servent qu'à rendre la prochaine mise à jour plus rapide et peuvent être libérés : le jeu reste jouable.",
-                $"ReLink keeps {Bytes(total)} on this PC ({where}). {Bytes(freeable)} of it only makes the next update quicker and can be freed: your game keeps playing.")
-            : L($"ReLink garde {Bytes(total)} sur ce PC ({where}) : le lanceur et ses outils.", $"ReLink keeps {Bytes(total)} on this PC ({where}): the launcher and its tools.");
-        FreeLink.Visibility = freeable >= 100L << 20 ? Visibility.Visible : Visibility.Collapsed;
-        FreeLink.IsEnabled = true;
-        FreeLink.Content = L("Libérer cet espace", "Free up this space");
-        StorageRow.Visibility = Visibility.Visible;
-    }
-
     /// The build files (translated code, compiled objects), the downloads and older launcher versions go as soon as the game is
     /// ready; the next update then translates and compiles again. RELINK_KEEP_BUILD_FILES=1 keeps them for quick updates.
     async Task FreeAfterBuild()
     {
+        relinkMeasured = null;
         if (!Storage.KeepBuildFiles)
         {
             var left = await Task.Run(Storage.Free);
             if (left >= 100L << 20) AddLog($"build files: {Bytes(left)} could not be deleted (a file in use); they go after the next build");
         }
-        await ShowStorageUse();
-    }
-
-    async void FreeSpace(object sender, RoutedEventArgs e)
-    {
-        FreeLink.IsEnabled = false;
-        FreeLink.Content = L("Libération…", "Freeing…");
-        var left = await Task.Run(Storage.Free);
-        await ShowStorageUse();
-        if (left >= 100L << 20)
-            StorageNote.Text += L($" ({Bytes(left)} n'ont pas pu être supprimés : un fichier est utilisé. Fermez le jeu et réessayez.)",
-                                  $" ({Bytes(left)} could not be deleted: a file is in use. Close the game and try again.)");
     }
 
     // ================= when something goes wrong =================

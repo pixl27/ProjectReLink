@@ -72,9 +72,11 @@ public partial class MainWindow
                           : on == 1 ? L("1 mod actif", "1 mod on") : L($"{on} mods actifs", $"{on} mods on");
         if (modsToBuild) ModsCardText.Text += L(" · à reconstruire", " · to build");
         else if (problems > 0) ModsCardText.Text += L($" · {problems} sans effet", $" · {problems} without effect");
-        // (the version is the side's card: here, only where to read what changed)
-        NewsText.Text = L("Notes de version", "Release notes");
-        NewsSub.Text = L("Ce qui a changé, sur GitHub", "What changed, on GitHub");
+        // (the version is the side's card: here, what changed. After an update, until its notes are read: what is new in it)
+        var version = s.Folder != "" ? Game.Version(s.Folder) : null;
+        var fresh = version != null && s.SeenVersion != "" && s.SeenVersion != version;
+        NewsText.Text = fresh ? L($"Nouveau : {version}", $"New: {version}") : L("Notes de version", "Release notes");
+        NewsSub.Text = fresh ? L("Ce que cette mise à jour a changé", "What this update changed") : L("Ce qui a changé dans votre version", "What changed in your version");
     }
 
     void ModsCardClick(object sender, MouseButtonEventArgs e) { e.Handled = true; NavMods.IsChecked = true; }
@@ -83,7 +85,8 @@ public partial class MainWindow
     {
         e.Handled = true;
         var version = s.Folder != "" ? Game.Version(s.Folder) : null;
-        Open(version != null ? $"https://github.com/pixl27/ProjectReLink/releases/tag/{version}" : "https://github.com/pixl27/ProjectReLink/releases");
+        if (version != null) _ = ShowNotes(version);
+        else Open("https://github.com/pixl27/ProjectReLink/releases");
     }
 
     void OpenModsFolder(object sender, RoutedEventArgs e)

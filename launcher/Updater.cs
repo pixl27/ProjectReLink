@@ -25,6 +25,37 @@ static class Updater
         return http;
     }
 
+    /// A release's notes (its body on GitHub, Markdown), kept in ReLink's folder once read: null when GitHub does not answer.
+    /// (RELINK_NOTES=<file>: those, for tests; with RELINK_LATEST_TAG set and no RELINK_NOTES, none: no network)
+    public static async Task<string?> ReleaseNotes(string tag)
+    {
+        if (Environment.GetEnvironmentVariable("RELINK_NOTES") is { Length: > 0 } file) return File.Exists(file) ? File.ReadAllText(file) : null;
+        if (Environment.GetEnvironmentVariable("RELINK_LATEST_TAG") is { Length: > 0 }) return null;
+        var safe = string.Concat(tag.Where(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_'));
+        if (safe.Length == 0) return null;
+        var kept = Path.Combine(Storage.Base, "notes", safe + ".md");
+        try { if (File.Exists(kept)) return File.ReadAllText(kept); } catch (Exception) { }
+        try
+        {
+            using var http = Client(TimeSpan.FromSeconds(8));
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases/tags/{Uri.EscapeDataString(tag)}");
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var response = await http.SendAsync(request);
+            if (!response.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var body = doc.RootElement.TryGetProperty("body", out var b) ? b.GetString() : null;
+            if (string.IsNullOrWhiteSpace(body)) return null;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+                File.WriteAllText(kept, body);
+            }
+            catch (Exception) { }
+            return body;
+        }
+        catch (Exception) { return null; }
+    }
+
     public static void FromCommandLine(MainWindow w)
     {
         var a = Environment.GetCommandLineArgs();

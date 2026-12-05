@@ -116,6 +116,9 @@ sealed class Settings
     public string Language = Texts.GameLanguageOfWindows();
     /// The game folder (empty: none yet)
     public string Folder = "";
+    /// The release whose notes the player has seen (or the first one this launcher showed): Home's What's new card says when the
+    /// folder's version is a newer one
+    public string SeenVersion = "";
 
     readonly Dictionary<string, string> other = new();   // (keys of the game's file this launcher does not know: kept)
 
@@ -165,6 +168,7 @@ sealed class Settings
         s.NvidiaDlss = Bool(l, "nvidia_dlss", false);
         if (l.TryGetValue("ui_language", out var ui) && ui is "en" or "fr") s.UiLanguage = ui;
         if (l.TryGetValue("theme", out var th) && th is Theme.Light or Theme.Dark) s.LauncherTheme = th;
+        if (l.TryGetValue("seen_version", out var seen)) s.SeenVersion = seen;
         var here = AppContext.BaseDirectory.TrimEnd('\\', '/');
         var candidates = new[]
         {
@@ -238,6 +242,7 @@ sealed class Settings
         sb.AppendLine($"ui_language={UiLanguage}");
         sb.AppendLine($"theme={LauncherTheme}");
         sb.AppendLine($"game_folder={Folder}");
+        sb.AppendLine($"seen_version={SeenVersion}");
         Directory.CreateDirectory(Storage.Base);
         File.WriteAllText(LauncherIni, sb.ToString());
         if (Folder == "" || !Directory.Exists(Folder)) return;

@@ -55,6 +55,15 @@ static class Storage
             try { Directory.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // (only when empty)
     }
 
+    /// The uninstall's: what builds left in the chosen build files folder, then that folder if nothing else is in it
+    public static void DropWork()
+    {
+        var work = Work;
+        if (Same(work, Base)) return;
+        foreach (var d in WorkParts(work)) Delete(d);
+        try { Directory.Delete(work); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // (only when empty)
+    }
+
     /// What a build makes in its work folder (make_game.py, lift.py, build.py)
     static IEnumerable<string> WorkParts(string work) =>
         new[] { "objcache", "sa", "lift_kept", "exefs", "probe", "image", "system_headers.txt", "hot_funcs.txt", "hot_order.txt", "relink_pieces.prof", "relink_vk.profdata", "relink.res" }
@@ -108,6 +117,7 @@ static class Storage
     /// Free bytes on the disk a path is on (-1 when it cannot be told)
     public static long FreeOn(string path)
     {
+        if (Environment.GetEnvironmentVariable("RELINK_FREE_MB") is { Length: > 0 } fake && long.TryParse(fake, out var mb)) return mb << 20;   // (tests)
         try
         {
             var root = Path.GetPathRoot(Path.GetFullPath(path));
