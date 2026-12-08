@@ -10649,7 +10649,11 @@ thread_local uint64_t fallback_cur_gen = ~0ull, fallback_cur_records = 0, fallba
 // dispatches and the vertex draw of as many as the slots hold, the program reading its workgroup index plus the batch's first
 // (MESH_FALLBACK_BASE_PUSH_OFFSET). An indirect draw's count is the GPU's: its batches' arguments are made there (vk_mesh_split.h),
 // as many batches as the count the CPU sees could need, with room to spare, up to kFallbackBatches
-constexpr uint32_t kFallbackBatches = 16;
+// (64, was 16: Hyrule Field's distant forest (programs 4f0c0b40ab3a32cd and 3cb7682790143836) asks 525-763 task workgroups a
+// draw, past 16 batches of 32 (512): a different 10-20 % of the trees was cut every frame, the whole treeline flickering
+// (RX_VK_LOG_FALLBACK=1: "cut ... 512 run (16 batches of 32)", issue 218). A batch costs 48 bytes of arguments; draws are
+// planned from their count, so only the large ones take more batches)
+constexpr uint32_t kFallbackBatches = 64;
 constexpr uint32_t kFallbackDirectBatches = 64;   // (a direct draw's, counted on the CPU: 2048 task workgroups; past them it is cut)
 struct FallbackPlan {
     FallbackBuffers* f = nullptr;
